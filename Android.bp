@@ -14,7 +14,9 @@ rust_library_host {
     rustlibs: [
         "libanyhow",
         "libargh",
+        "libdashmap",
         "liblibc",
+        "librayon",
         "librustc_hash",
     ],
 }
@@ -45,7 +47,9 @@ rust_test_host {
         "libtempfile",
         "libanyhow",
         "libargh",
+        "libdashmap",
         "liblibc",
+        "librayon",
         "librustc_hash",
     ],
 }
