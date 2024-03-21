@@ -1,0 +1,14 @@
+name: "n2"
+description: "an alternative ninja implementation"
+
+third_party {
+  homepage: "https://github.com/evmar/n2"
+  identifier {
+    type: "Git"
+    value: "https://github.com/evmar/n2"
+    primary_source: true
+  }
+  version: "8881a661ae63e1124eb47b45f08d9fa1225a5f00"
+  license_type: NOTICE
+  last_upgrade_date { year: 2024 month: 3 day: 21 }
+}
