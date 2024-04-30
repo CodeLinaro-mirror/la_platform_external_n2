@@ -1,5 +1,6 @@
-
-// TODO: Add a module for the tests. The tests require libfiletime, which is not in android.
+package {
+    default_visibility: ["//visibility:private"],
+}
 
 rust_library_host {
     name: "libn2",
@@ -29,5 +30,32 @@ rust_binary_host {
         "libargh",
         "liblibc",
         "librustc_hash",
+    ],
+}
+
+rust_test_host {
+    name: "n2_unit_tests",
+    srcs: ["src/lib.rs"],
+    edition: "2018",
+    cargo_env_compat: true,
+    // n2 prints the value of CARGO_PKG_VERSION when using the --version argument, we need to set
+    // this property to define the environment variable, but don't actually care about the value.
+    cargo_pkg_version: "android",
+    rustlibs: [
+        "libtempfile",
+        "libanyhow",
+        "libargh",
+        "liblibc",
+        "librustc_hash",
+    ],
+}
+
+rust_test_host {
+    name: "n2_e2e_tests",
+    srcs: ["tests/e2e_test.rs"],
+    edition: "2018",
+    rustlibs: [
+        "libtempfile",
+        "libanyhow",
     ],
 }

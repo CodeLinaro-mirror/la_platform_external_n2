@@ -10,13 +10,17 @@ mod validations;
 use anyhow::anyhow;
 
 pub fn n2_binary() -> std::path::PathBuf {
-    std::env::current_exe()
-        .expect("test binary path")
-        .parent()
-        .expect("test binary directory")
-        .parent()
-        .expect("binary directory")
-        .join("n2")
+    if let Ok(n2_path) = std::env::var("N2_PATH") {
+        std::path::PathBuf::from(n2_path).canonicalize().expect("could not canonicalize")
+    } else {
+        std::env::current_exe()
+            .expect("test binary path")
+            .parent()
+            .expect("test binary directory")
+            .parent()
+            .expect("binary directory")
+            .join("n2")
+    }
 }
 
 pub fn n2_command(args: Vec<&str>) -> std::process::Command {
@@ -80,7 +84,8 @@ impl TestSpace {
     pub fn sub_mtime(&self, path: &str, dur: std::time::Duration) -> anyhow::Result<()> {
         let path = self.dir.path().join(path);
         let t = std::time::SystemTime::now() - dur;
-        filetime::set_file_mtime(path, filetime::FileTime::from_system_time(t))?;
+        let f = std::fs::File::options().write(true).open(path)?;
+        f.set_modified(t)?;
         Ok(())
     }
 
