@@ -91,7 +91,15 @@ impl TestSpace {
 
     /// Invoke n2, returning process output.
     pub fn run(&self, cmd: &mut std::process::Command) -> std::io::Result<std::process::Output> {
-        cmd.current_dir(self.dir.path()).output()
+        // Sleep 1 millisecond before/after n2 commands in an attempt to prevent flakes.
+        // The theory is that tests run n2, change something about the filesystem, then
+        // run n2 again, but when they flake, n2 is not noticing the changes. So maybe
+        // the filesystem changes happen so fast after n2 finishes that they're getting
+        // the same mtime?
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let result = cmd.current_dir(self.dir.path()).output();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        result
     }
 
     /// Like run, but also print output if the build failed.
