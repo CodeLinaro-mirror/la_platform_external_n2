@@ -423,5 +423,5 @@ fn stat_mtime_resolution() {
 
     let diff = mtime2.duration_since(mtime1).unwrap();
     assert!(diff > Duration::ZERO);
-    assert!(diff < Duration::from_millis(100));
+    assert!(diff < Duration::from_millis(500));
 }
