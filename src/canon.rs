@@ -142,6 +142,38 @@ pub fn canon_path<T: Into<String>>(path: T) -> String {
     path
 }
 
+// TODO: Windows support. Though maybe not needed for android?
+pub fn shell_escape(to_escape: &str, append_to: &mut String) {
+    if !needs_shell_escaping(to_escape) {
+        append_to.push_str(to_escape);
+        return;
+    }
+    let num_quotes = to_escape.bytes().filter(|c| *c == b'\'').count();
+    let estimated_size = 2 + to_escape.len() + 2 * num_quotes;
+    let initial_len = append_to.len();
+    append_to.reserve_exact(estimated_size);
+    append_to.push('\'');
+    let mut span_begin = 0;
+    for (i, c) in to_escape.bytes().enumerate() {
+        if c == b'\'' {
+            append_to.push_str(&to_escape[span_begin..i]);
+            append_to.push_str("'\\'");
+            span_begin = i;
+        }
+    }
+    append_to.push_str(&to_escape[span_begin..to_escape.len()]);
+    append_to.push('\'');
+    debug_assert_eq!(append_to.len(), initial_len + estimated_size);
+}
+
+fn needs_shell_escaping(to_escape: &str) -> bool {
+    to_escape.chars().any(|c| !is_known_shell_safe_character(c))
+}
+
+fn is_known_shell_safe_character(c: char) -> bool {
+    matches!(c, 'A'..='Z' | 'a'..='z' | '0'..='9' | '_' | '+' | '-' | '.' | '/')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

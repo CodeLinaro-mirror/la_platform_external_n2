@@ -87,6 +87,41 @@ build baz: touch in
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn escape_special_vars() -> anyhow::Result<()> {
+    let space = TestSpace::new()?;
+    space.write(
+        "build.ninja",
+        "
+rule echo
+  command = rm -f ${out} && touch ${out}; for x in ${in} ${out}; do echo $$x >> ${out}; done
+
+rule cp
+  command = cp ${out}.rsp ${out}
+  rspfile = ${out}.rsp
+  rspfile_content = $in
+
+rule touch
+  command = touch $out
+
+build output$ with$ spaces: echo input$ with$ spaces
+build input$ with$ spaces: touch
+
+build uses_rspfile: cp input$ with$ spaces
+",
+    )?;
+
+    space.run_expect(&mut n2_command(vec!["output with spaces", "uses_rspfile"]))?;
+
+    let main_rsp = space.read("output with spaces").unwrap();
+    assert_eq!(main_rsp, b"input with spaces\noutput with spaces\n");
+    let foo_rsp = space.read("uses_rspfile").unwrap();
+    assert_eq!(foo_rsp, b"'input with spaces'");
+
+    Ok(())
+}
+
 /// Run a task that prints something, and verify it shows up.
 #[cfg(unix)]
 #[test]
@@ -190,9 +225,8 @@ fn dollar_in_filename() -> anyhow::Result<()> {
     space.write(
         "build.ninja",
         "
-# need a special touch rule that escapes the $ for the shell
 rule touch
-  command = touch '$out'
+  command = touch $out
 build out$$foo: touch
 ",
     )?;

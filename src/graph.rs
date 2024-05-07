@@ -4,6 +4,7 @@ use anyhow::bail;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::{
+    canon::shell_escape,
     concurrent_linked_list::ConcurrentLinkedList,
     densemap::{self, DenseMap},
     eval::EvalString,
@@ -164,6 +165,7 @@ mod tests {
 struct BuildImplicitVars<'a> {
     explicit_ins: &'a [Arc<File>],
     explicit_outs: &'a [Arc<File>],
+    escape: bool,
 }
 impl<'text> crate::eval::Env for BuildImplicitVars<'text> {
     fn evaluate_var(
@@ -179,7 +181,11 @@ impl<'text> crate::eval::Env for BuildImplicitVars<'text> {
                 if i > 0 {
                     result.push_str(sep);
                 }
-                result.push_str(&file.name);
+                if self.escape {
+                    shell_escape(&file.name, result);
+                } else {
+                    result.push_str(&file.name);
+                }
             }
         };
         match var {
@@ -327,10 +333,11 @@ impl Build {
         &self.outs.ids
     }
 
-    fn get_binding(&self, key: &str) -> Option<String> {
+    fn get_binding(&self, key: &str, escape_special_vars: bool) -> Option<String> {
         let implicit_vars = BuildImplicitVars {
             explicit_ins: &self.ins.ids[..self.ins.explicit],
             explicit_outs: &self.outs.ids[..self.outs.explicit],
+            escape: escape_special_vars,
         };
         let scope = self.scope.as_ref().unwrap();
         let rule = scope.get_rule(&self.rule, self.scope_position).unwrap();
@@ -348,8 +355,8 @@ impl Build {
     }
 
     pub fn get_rspfile(&self) -> anyhow::Result<Option<RspFile>> {
-        let rspfile_path = self.get_binding("rspfile");
-        let rspfile_content = self.get_binding("rspfile_content");
+        let rspfile_path = self.get_binding("rspfile", false);
+        let rspfile_content = self.get_binding("rspfile_content", true);
         let rspfile = match (rspfile_path, rspfile_content) {
             (None, None) => None,
             (Some(path), Some(content)) => Some(RspFile {
@@ -362,7 +369,7 @@ impl Build {
     }
 
     pub fn get_parse_showincludes(&self) -> anyhow::Result<bool> {
-        Ok(match self.get_binding("deps").as_deref() {
+        Ok(match self.get_binding("deps", true).as_deref() {
             None => false,
             Some("gcc") => false,
             Some("msvc") => true,
@@ -371,19 +378,19 @@ impl Build {
     }
 
     pub fn get_cmdline(&self) -> Option<String> {
-        self.get_binding("command")
+        self.get_binding("command", true)
     }
 
     pub fn get_description(&self) -> Option<String> {
-        self.get_binding("description")
+        self.get_binding("description", false)
     }
 
     pub fn get_depfile(&self) -> Option<String> {
-        self.get_binding("depfile")
+        self.get_binding("depfile", false)
     }
 
     pub fn get_pool(&self) -> Option<String> {
-        self.get_binding("pool")
+        self.get_binding("pool", true)
     }
 }
 
