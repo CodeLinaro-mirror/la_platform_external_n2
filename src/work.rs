@@ -43,28 +43,61 @@ pub enum BuildState {
 /// Only covers builds not in the "unknown" state, which means it's only builds
 /// that are considered part of the current build.
 #[derive(Clone, Debug, Default)]
-pub struct StateCounts([usize; 6]);
+pub struct StateCounts {
+    num_want: usize,
+    num_ready: usize,
+    num_queued: usize,
+    num_running: usize,
+    num_done: usize,
+    num_failed: usize,
+
+    // skipped is not a real state. This represents the number of builds that
+    // went directly from ready to done, either because:
+    //   - The build was a phony
+    //   - The build and all its dependencies had already been completed in a
+    //     prior build.
+    //   - The build's dependencies reran, but produced the same result so
+    //     this build didn't need to rerun. This is what "restat = true" gives
+    //     you in regular ninja, but in n2, restat is implicit.
+    num_skipped: usize,
+}
 impl StateCounts {
-    fn idx(state: BuildState) -> usize {
+    pub fn add(&mut self, state: BuildState, delta: isize) {
+        let initial = self.get(state) as isize;
         match state {
             BuildState::Unknown => panic!("unexpected state"),
-            BuildState::Want => 0,
-            BuildState::Ready => 1,
-            BuildState::Queued => 2,
-            BuildState::Running => 3,
-            BuildState::Done => 4,
-            BuildState::Failed => 5,
-        }
-    }
-    pub fn add(&mut self, state: BuildState, delta: isize) {
-        self.0[StateCounts::idx(state)] =
-            (self.0[StateCounts::idx(state)] as isize + delta) as usize;
+            BuildState::Want => self.num_want = (initial + delta) as usize,
+            BuildState::Ready => self.num_ready = (initial + delta) as usize,
+            BuildState::Queued => self.num_queued = (initial + delta) as usize,
+            BuildState::Running => self.num_running = (initial + delta) as usize,
+            BuildState::Done => self.num_done = (initial + delta) as usize,
+            BuildState::Failed => self.num_failed = (initial + delta) as usize,
+        };
     }
     pub fn get(&self, state: BuildState) -> usize {
-        self.0[StateCounts::idx(state)]
+        match state {
+            BuildState::Unknown => panic!("unexpected state"),
+            BuildState::Want => self.num_want,
+            BuildState::Ready => self.num_ready,
+            BuildState::Queued => self.num_queued,
+            BuildState::Running => self.num_running,
+            BuildState::Done => self.num_done,
+            BuildState::Failed => self.num_failed,
+        }
+    }
+    pub fn add_skipped(&mut self) {
+        self.num_skipped += 1;
     }
     pub fn total(&self) -> usize {
-        self.0[0] + self.0[1] + self.0[2] + self.0[3] + self.0[4] + self.0[5]
+        self.num_want
+            + self.num_ready
+            + self.num_queued
+            + self.num_running
+            + self.num_done
+            + self.num_failed
+    }
+    pub fn total_except_skipped(&self) -> usize {
+        self.total() - self.num_skipped
     }
 }
 
@@ -174,6 +207,10 @@ impl BuildStates {
         };
         if !skip_ui_count {
             self.counts.add(state, 1);
+
+            if (prev == BuildState::Ready || prev == BuildState::Want) && state == BuildState::Done {
+                self.counts.add_skipped();
+            }
         }
 
         /*
@@ -684,8 +721,6 @@ impl<'a> Work<'a> {
         let mut tasks_failed = 0;
         let mut runner = task::Runner::new(self.options.parallelism);
         while self.build_states.unfinished() {
-            self.progress.update(&self.build_states.counts);
-
             // Approach:
             // - First make sure we're running as many queued tasks as the runner
             //   allows.
@@ -730,6 +765,12 @@ impl<'a> Work<'a> {
                 }
                 made_progress = true;
             }
+
+            // Update progress here because the if(made_progress) continue
+            // below might exit the loop, and even if it doesn't, we may end
+            // up waiting a long time for a task to finish, in which case it
+            // would be good to display the faster count updates from above.
+            self.progress.update(&self.build_states.counts);
 
             if made_progress {
                 continue;

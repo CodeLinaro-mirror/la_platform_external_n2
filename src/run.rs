@@ -1,25 +1,33 @@
 use crate::{
     load,
-    progress::{DumbConsoleProgress, FancyConsoleProgress, Progress},
+    progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress},
     terminal, trace, work,
 };
 use anyhow::anyhow;
-use std::path::Path;
+use std::{convert::TryInto, path::Path};
 
 fn build(
     options: work::Options,
     build_filename: String,
     targets: Vec<String>,
     verbose: bool,
+    frontend_file_path: Option<String>,
 ) -> anyhow::Result<Option<usize>> {
-    let (mut dumb_console, mut fancy_console);
-    let progress: &mut dyn Progress = if terminal::use_fancy() {
+    let mut frontend_file;
+    let (mut dumb_console, mut fancy_console, mut frontend_file_progess);
+    let progress: &mut dyn Progress = if let Some(file) = frontend_file_path {
+        frontend_file = std::fs::OpenOptions::new().write(true).open(file)?;
+        frontend_file_progess = FrontendProtoProgress::new(&mut frontend_file)?;
+        &mut frontend_file_progess
+    } else if terminal::use_fancy() {
         fancy_console = FancyConsoleProgress::new(verbose);
         &mut fancy_console
     } else {
         dumb_console = DumbConsoleProgress::new(verbose);
         &mut dumb_console
     };
+
+    progress.build_started(options.parallelism.try_into().unwrap());
 
     let mut state = trace::scope("load::read", || load::read(&build_filename))?;
     let mut work = work::Work::new(
@@ -94,6 +102,8 @@ fn build(
     // be treated as such.
     std::mem::forget(work);
 
+    progress.build_finished();
+
     // Include any tasks from initial build in final count of steps.
     Ok(tasks.map(|n| n + tasks_finished))
 }
@@ -127,6 +137,10 @@ struct Args {
     /// parallelism [default uses system thread count]
     #[argh(option, short = 'j')] // tododefault_parallelism()")]
     parallelism: Option<usize>,
+
+    /// write serialized build output to FILE
+    #[argh(option, long = "frontend-file")]
+    frontend_file: Option<String>,
 
     /// keep going until at least N failures (0 means infinity) [default=1]
     #[argh(option, short = 'k', default = "1")]
@@ -226,7 +240,13 @@ fn run_impl() -> anyhow::Result<i32> {
         }
     }
 
-    match build(options, args.build_file, args.targets, args.verbose)? {
+    match build(
+        options,
+        args.build_file,
+        args.targets,
+        args.verbose,
+        args.frontend_file,
+    )? {
         None => {
             // Don't print any summary, the failing task is enough info.
             return Ok(1);

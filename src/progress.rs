@@ -1,11 +1,13 @@
 //! Build progress tracking and reporting, for the purpose of display to the
 //! user.
 
+use crate::densemap::Index;
 use crate::{
     graph::Build, graph::BuildId, process::Termination, task::TaskResult, terminal,
     work::BuildState, work::StateCounts,
 };
 use std::collections::VecDeque;
+use std::convert::TryInto;
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::Condvar;
@@ -23,6 +25,12 @@ pub fn build_message(build: &Build) -> String {
 
 /// Trait for build progress notifications.
 pub trait Progress {
+    /// Called when n2 starts
+    fn build_started(&mut self, _parallelism: u32) {}
+
+    /// Called when n2 finishes
+    fn build_finished(&mut self) {}
+
     /// Called as individual build tasks progress through build states.
     fn update(&mut self, counts: &StateCounts);
 
@@ -393,6 +401,117 @@ fn progress_bar(counts: &StateCounts, bar_size: usize) -> String {
         }
     }
     bar
+}
+
+// Only do this include! when building with cargo, when building with soong,
+// soong will build the protos as a separate crate and link it.
+#[cfg(not(feature = "built_with_soong"))]
+mod ninja_frontend_protos {
+    include!(concat!(env!("OUT_DIR"), "/ninja_frontend_protos/mod.rs"));
+}
+
+pub struct FrontendProtoProgress<'a> {
+    output: protobuf::CodedOutputStream<'a>,
+    total_edges: usize,
+}
+
+impl<'a> FrontendProtoProgress<'a> {
+    pub fn new(output_file: &mut dyn std::io::Write) -> std::io::Result<FrontendProtoProgress> {
+        Ok(FrontendProtoProgress {
+            output: protobuf::CodedOutputStream::new(output_file),
+            total_edges: 0,
+        })
+    }
+
+    fn send(&mut self, proto: &ninja_frontend_protos::frontend::Status) -> protobuf::Result<()> {
+        use protobuf::Message;
+        // TODO: Switch to write_length_delimited_to() after a bug in it is fixed:
+        // https://github.com/stepancheg/rust-protobuf/pull/725
+        let size: u32 = proto.compute_size().try_into().unwrap();
+        self.output.write_raw_varint32(size)?;
+        proto.write_to_with_cached_sizes(&mut self.output)?;
+        Ok(())
+    }
+}
+
+impl<'a> Progress for FrontendProtoProgress<'a> {
+    /// Called when n2 starts
+    fn build_started(&mut self, parallelism: u32) {
+        let mut proto = ninja_frontend_protos::frontend::Status::default();
+        let build_started = proto.build_started.mut_or_insert_default();
+        build_started.set_parallelism(parallelism);
+        // TODO: estimated critical path times
+        self.send(&proto).unwrap();
+    }
+
+    /// Called when n2 finishes
+    fn build_finished(&mut self) {
+        let mut proto = ninja_frontend_protos::frontend::Status::default();
+        proto.build_finished = Default::default();
+        self.send(&proto).unwrap();
+    }
+
+    /// Called as individual build tasks progress through build states.
+    fn update(&mut self, counts: &StateCounts) {
+        let new_total = counts.total_except_skipped();
+        if new_total != self.total_edges {
+            self.total_edges = new_total;
+            let mut proto = ninja_frontend_protos::frontend::Status::default();
+            let total_proto = proto.total_edges.mut_or_insert_default();
+            total_proto.total_edges = Some(new_total.try_into().unwrap());
+            self.send(&proto).unwrap();
+        }
+    }
+
+    /// Called when a task starts.
+    fn task_started(&mut self, id: BuildId, build: &Build) {
+        let mut proto = ninja_frontend_protos::frontend::Status::default();
+        let edge_started = proto.edge_started.mut_or_insert_default();
+        edge_started.id = Some(id.index() as u32);
+        edge_started.inputs = build.ins.ids.iter().map(|i| (*i.name).clone()).collect();
+        edge_started.outputs = build.outs.ids.iter().map(|i| (*i.name).clone()).collect();
+        edge_started.desc = build.get_description();
+        edge_started.command = build.get_cmdline();
+        // TODO: changed_inputs
+        // start_time and console are not used by soong, so implementing them
+        // is lower priority
+        self.send(&proto).unwrap();
+    }
+
+    /// Called when a task's last line of output changes.
+    fn task_output(&mut self, _id: BuildId, _line: Vec<u8>) {
+        // ignore, we soong doesn't show any command output until it fully
+        // completes
+    }
+
+    /// Called when a task completes.
+    fn task_finished(&mut self, id: BuildId, _build: &Build, result: &TaskResult) {
+        let mut proto = ninja_frontend_protos::frontend::Status::default();
+        let edge_finished = proto.edge_finished.mut_or_insert_default();
+        edge_finished.id = Some(id.index() as u32);
+        // TODO: Pass actual status code
+        edge_finished.status = match result.termination {
+            Termination::Success => Some(0),
+            Termination::Interrupted => Some(2),
+            Termination::Failure => Some(1),
+        };
+        edge_finished.output = Some(String::from_utf8_lossy(&result.output).into_owned());
+        // TODO: lots of other fields related to performance
+        self.send(&proto).unwrap();
+    }
+
+    /// Log a line of output without corrupting the progress display.
+    /// This line is persisted beyond further progress updates.  For example,
+    /// used when a task fails; we want the final output to show that failed
+    /// task's output even if we do more work after it fails.
+    fn log(&mut self, msg: &str) {
+        let mut proto = ninja_frontend_protos::frontend::Status::default();
+        let message = proto.message.mut_or_insert_default();
+        message.message = Some(msg.to_owned());
+        message.level =
+            Some(ninja_frontend_protos::frontend::status::message::Level::WARNING.into());
+        self.send(&proto).unwrap();
+    }
 }
 
 #[cfg(test)]
