@@ -40,9 +40,6 @@ pub struct TaskResult {
 fn read_depfile(path: &Path) -> anyhow::Result<Vec<String>> {
     let bytes = match scanner::read_file_with_nul(path) {
         Ok(b) => b,
-        // See discussion of missing depfiles in #80.
-        // TODO(#99): warn or error in this circumstance?
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => bail!("read {}: {}", path.display(), e),
     };
 
@@ -302,11 +299,5 @@ more text
 
         assert_eq!(find_last_line(b"hello\n\n"), b"hello");
         assert_eq!(find_last_line(b"hello\nt\n\n"), b"t");
-    }
-
-    #[test]
-    fn missing_depfile_allowed() {
-        let deps = read_depfile(Path::new("/missing/dep/file")).unwrap();
-        assert_eq!(deps.len(), 0);
     }
 }
