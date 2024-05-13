@@ -1,6 +1,6 @@
 //! The build graph, a graph between files and commands.
 
-use anyhow::bail;
+use anyhow::{bail, Context};
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::{
@@ -500,7 +500,16 @@ pub enum MTime {
 pub fn stat(path: &Path) -> std::io::Result<MTime> {
     // TODO: On Windows, use FindFirstFileEx()/FindNextFile() to get timestamps per
     //       directory, for better stat perf.
-    Ok(match std::fs::metadata(path) {
+    metadata_to_mtime(std::fs::metadata(path))
+}
+
+/// lstat() an on-disk path, producing its MTime.
+pub fn lstat(path: &Path) -> std::io::Result<MTime> {
+    metadata_to_mtime(std::fs::symlink_metadata(path))
+}
+
+fn metadata_to_mtime(meta: std::io::Result<std::fs::Metadata>) -> std::io::Result<MTime> {
+    Ok(match meta {
         Ok(meta) => MTime::Stamp(meta.modified().unwrap()),
         Err(err) => {
             if err.kind() == std::io::ErrorKind::NotFound {
@@ -530,7 +539,11 @@ impl FileState {
     }
 
     pub fn stat(&mut self, id: &File, path: &Path) -> anyhow::Result<MTime> {
-        let mtime = stat(path).map_err(|err| anyhow::anyhow!("stat {:?}: {}", path, err))?;
+        let mtime = if id.input.lock().unwrap().is_some() {
+            lstat(path).with_context(|| format!("lstat: {:?}", path))?
+        } else {
+            stat(path).with_context(|| format!("stat: {:?}", path))?
+        };
         self.0.insert(id as *const File, Some(mtime));
         Ok(mtime)
     }
