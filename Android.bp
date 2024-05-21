@@ -2,6 +2,13 @@ package {
     default_visibility: ["//visibility:private"],
 }
 
+rust_protobuf_host {
+    name: "libninja_frontend_protos",
+    crate_name: "ninja_frontend_protos",
+    protos: ["src/frontend.proto"],
+    source_stem: "frontend",
+}
+
 rust_library_host {
     name: "libn2",
     crate_name: "n2",
@@ -11,11 +18,16 @@ rust_library_host {
     // n2 prints the value of CARGO_PKG_VERSION when using the --version argument, we need to set
     // this property to define the environment variable, but don't actually care about the value.
     cargo_pkg_version: "android",
+    features: ["built_with_soong"],
     rustlibs: [
         "libanyhow",
         "libargh",
+        "libdashmap",
         "liblibc",
+        "librayon",
         "librustc_hash",
+        "libninja_frontend_protos",
+        "libprotobuf",
     ],
 }
 
@@ -41,12 +53,17 @@ rust_test_host {
     // n2 prints the value of CARGO_PKG_VERSION when using the --version argument, we need to set
     // this property to define the environment variable, but don't actually care about the value.
     cargo_pkg_version: "android",
+    features: ["built_with_soong"],
     rustlibs: [
         "libtempfile",
         "libanyhow",
         "libargh",
+        "libdashmap",
         "liblibc",
+        "librayon",
         "librustc_hash",
+        "libninja_frontend_protos",
+        "libprotobuf",
     ],
 }
 

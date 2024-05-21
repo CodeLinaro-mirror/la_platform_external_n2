@@ -12,7 +12,7 @@ use crate::{
     depfile,
     graph::{Build, BuildId, RspFile},
     process,
-    scanner::{self, Scanner},
+    scanner::{self, format_parse_error, Scanner},
 };
 use anyhow::{anyhow, bail};
 use std::path::{Path, PathBuf};
@@ -40,15 +40,12 @@ pub struct TaskResult {
 fn read_depfile(path: &Path) -> anyhow::Result<Vec<String>> {
     let bytes = match scanner::read_file_with_nul(path) {
         Ok(b) => b,
-        // See discussion of missing depfiles in #80.
-        // TODO(#99): warn or error in this circumstance?
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => bail!("read {}: {}", path.display(), e),
     };
 
-    let mut scanner = Scanner::new(&bytes);
+    let mut scanner = Scanner::new(&bytes, 0);
     let parsed_deps = depfile::parse(&mut scanner)
-        .map_err(|err| anyhow!(scanner.format_parse_error(path, err)))?;
+        .map_err(|err| anyhow!(format_parse_error(0, &bytes, path, err)))?;
     // TODO verify deps refers to correct output
     let deps: Vec<String> = parsed_deps
         .values()
@@ -210,11 +207,11 @@ impl Runner {
         self.running > 0
     }
 
-    pub fn start(&mut self, id: BuildId, build: &Build) {
-        let cmdline = build.cmdline.clone().unwrap();
-        let depfile = build.depfile.clone().map(PathBuf::from);
-        let rspfile = build.rspfile.clone();
-        let parse_showincludes = build.parse_showincludes;
+    pub fn start(&mut self, id: BuildId, build: &Build) -> anyhow::Result<()> {
+        let cmdline = build.get_cmdline().clone().unwrap();
+        let depfile = build.get_depfile().clone().map(PathBuf::from);
+        let rspfile = build.get_rspfile()?;
+        let parse_showincludes = build.get_parse_showincludes()?;
 
         let tid = self.tids.claim();
         let tx = self.tx.clone();
@@ -246,6 +243,7 @@ impl Runner {
             let _ = tx.send(Message::Done(task));
         });
         self.running += 1;
+        Ok(())
     }
 
     /// Wait for a build to complete.  May block for a long time.
@@ -301,11 +299,5 @@ more text
 
         assert_eq!(find_last_line(b"hello\n\n"), b"hello");
         assert_eq!(find_last_line(b"hello\nt\n\n"), b"t");
-    }
-
-    #[test]
-    fn missing_depfile_allowed() {
-        let deps = read_depfile(Path::new("/missing/dep/file")).unwrap();
-        assert_eq!(deps.len(), 0);
     }
 }
