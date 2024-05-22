@@ -19,7 +19,7 @@ struct ConcurrentLinkedListNode<T> {
 }
 
 impl<T> ConcurrentLinkedList<T> {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         ConcurrentLinkedList {
             head: AtomicPtr::new(null_mut()),
         }

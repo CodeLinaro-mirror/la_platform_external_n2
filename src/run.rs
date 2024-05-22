@@ -4,7 +4,7 @@ use crate::{
     terminal, trace, work,
 };
 use anyhow::anyhow;
-use std::{convert::TryInto, path::Path};
+use std::{convert::TryInto, path::Path, time::Instant};
 
 fn build(
     options: work::Options,
@@ -197,7 +197,7 @@ fn run_impl() -> anyhow::Result<i32> {
                 println!("  trace    generate json performance trace");
                 return Ok(1);
             }
-            "trace" => trace::open("trace.json")?,
+            "trace" => trace::enable_tracing(),
             _ => anyhow::bail!("unknown -d {:?}, use -d list to list", debug),
         }
     }
@@ -268,7 +268,8 @@ fn run_impl() -> anyhow::Result<i32> {
 }
 
 pub fn run() -> anyhow::Result<i32> {
+    let start = Instant::now();
     let res = run_impl();
-    trace::close();
+    trace::write_trace_file("trace.json", start)?;
     res
 }
