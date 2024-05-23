@@ -1,25 +1,33 @@
 use crate::{
     load,
-    progress::{DumbConsoleProgress, FancyConsoleProgress, Progress},
+    progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress},
     terminal, trace, work,
 };
 use anyhow::anyhow;
-use std::path::Path;
+use std::{convert::TryInto, path::Path};
 
 fn build(
     options: work::Options,
     build_filename: String,
     targets: Vec<String>,
     verbose: bool,
+    frontend_file_path: Option<String>,
 ) -> anyhow::Result<Option<usize>> {
-    let (mut dumb_console, mut fancy_console);
-    let progress: &mut dyn Progress = if terminal::use_fancy() {
+    let mut frontend_file;
+    let (mut dumb_console, mut fancy_console, mut frontend_file_progess);
+    let progress: &mut dyn Progress = if let Some(file) = frontend_file_path {
+        frontend_file = std::fs::OpenOptions::new().write(true).open(file)?;
+        frontend_file_progess = FrontendProtoProgress::new(&mut frontend_file)?;
+        &mut frontend_file_progess
+    } else if terminal::use_fancy() {
         fancy_console = FancyConsoleProgress::new(verbose);
         &mut fancy_console
     } else {
         dumb_console = DumbConsoleProgress::new(verbose);
         &mut dumb_console
     };
+
+    progress.build_started(options.parallelism.try_into().unwrap());
 
     let mut state = trace::scope("load::read", || load::read(&build_filename))?;
     let mut work = work::Work::new(
@@ -34,8 +42,8 @@ fn build(
     let mut tasks_finished = 0;
 
     // Attempt to rebuild build.ninja.
-    let build_file_target = work.lookup(&build_filename);
-    if let Some(target) = build_file_target {
+    let mut build_file_target = work.lookup(&build_filename);
+    if let Some(target) = build_file_target.clone() {
         work.want_file(target)?;
         match trace::scope("work.run", || work.run())? {
             None => return Ok(None),
@@ -57,6 +65,7 @@ fn build(
                     progress,
                     state.pools,
                 );
+                build_file_target = work.lookup(&build_filename);
             }
         }
     }
@@ -66,9 +75,11 @@ fn build(
             let target = work
                 .lookup(name)
                 .ok_or_else(|| anyhow::anyhow!("unknown path requested: {:?}", name))?;
-            if Some(target) == build_file_target {
-                // Already built above.
-                continue;
+            if let Some(build_file_target) = build_file_target.as_ref() {
+                if std::ptr::eq(build_file_target.as_ref(), target.as_ref()) {
+                    // Already built above.
+                    continue;
+                }
             }
             work.want_file(target)?;
         }
@@ -81,6 +92,18 @@ fn build(
     }
 
     let tasks = trace::scope("work.run", || work.run())?;
+
+    // Important! Deallocating all the builds and files stored in the work
+    // object actually takes a considerable amount of time (>1 second on an
+    // AOSP build), so instead, leak the memory. This means that none of the
+    // Drop implementations will be called for work or anything inside of it,
+    // so we need to be sure to we don't put anything important in the Drop
+    // implementations. std::mem::forget used to be an unsafe api, and should
+    // be treated as such.
+    std::mem::forget(work);
+
+    progress.build_finished();
+
     // Include any tasks from initial build in final count of steps.
     Ok(tasks.map(|n| n + tasks_finished))
 }
@@ -114,6 +137,10 @@ struct Args {
     /// parallelism [default uses system thread count]
     #[argh(option, short = 'j')] // tododefault_parallelism()")]
     parallelism: Option<usize>,
+
+    /// write serialized build output to FILE
+    #[argh(option, long = "frontend-file")]
+    frontend_file: Option<String>,
 
     /// keep going until at least N failures (0 means infinity) [default=1]
     #[argh(option, short = 'k', default = "1")]
@@ -213,7 +240,13 @@ fn run_impl() -> anyhow::Result<i32> {
         }
     }
 
-    match build(options, args.build_file, args.targets, args.verbose)? {
+    match build(
+        options,
+        args.build_file,
+        args.targets,
+        args.verbose,
+        args.frontend_file,
+    )? {
         None => {
             // Don't print any summary, the failing task is enough info.
             return Ok(1);

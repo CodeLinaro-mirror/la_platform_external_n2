@@ -17,8 +17,14 @@ description = "a ninja compatible build system"
 [dependencies]
 anyhow = "1.0"
 argh = "0.1.10"
-libc = "0.2"
+dashmap = "5.5.3"
+libc = "=0.2.153" # libc 0.2.154 is broken: https://github.com/rust-lang/libc/issues/3677
+protobuf = "3.4.0"
+rayon = "1.8.1"
 rustc-hash = "1.1.0"
+
+[build-dependencies]
+protobuf-codegen = "3.4.0"
 
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.48"
@@ -37,7 +43,6 @@ jemallocator = "0.5.0"
 [dev-dependencies]
 tempfile = "3.6.0"
 criterion = { version = "0.5.1", features = ["html_reports"] }
-filetime = "0.2"
 
 [profile.release]
 debug = true

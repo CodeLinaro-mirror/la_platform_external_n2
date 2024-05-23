@@ -87,6 +87,41 @@ build baz: touch in
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn escape_special_vars() -> anyhow::Result<()> {
+    let space = TestSpace::new()?;
+    space.write(
+        "build.ninja",
+        "
+rule echo
+  command = rm -f ${out} && touch ${out}; for x in ${in} ${out}; do echo $$x >> ${out}; done
+
+rule cp
+  command = cp ${out}.rsp ${out}
+  rspfile = ${out}.rsp
+  rspfile_content = $in
+
+rule touch
+  command = touch $out
+
+build output$ with$ spaces: echo input$ with$ spaces
+build input$ with$ spaces: touch
+
+build uses_rspfile: cp input$ with$ spaces
+",
+    )?;
+
+    space.run_expect(&mut n2_command(vec!["output with spaces", "uses_rspfile"]))?;
+
+    let main_rsp = space.read("output with spaces").unwrap();
+    assert_eq!(main_rsp, b"input with spaces\noutput with spaces\n");
+    let foo_rsp = space.read("uses_rspfile").unwrap();
+    assert_eq!(foo_rsp, b"'input with spaces'");
+
+    Ok(())
+}
+
 /// Run a task that prints something, and verify it shows up.
 #[cfg(unix)]
 #[test]
@@ -180,6 +215,23 @@ rule echo
     assert_output_contains(&out, "unicode variable: reykjavík.md");
     assert_output_contains(&out, "unicode command line: reykjavík.md");
 
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn dollar_in_filename() -> anyhow::Result<()> {
+    let space = TestSpace::new()?;
+    space.write(
+        "build.ninja",
+        "
+rule touch
+  command = touch $out
+build out$$foo: touch
+",
+    )?;
+    space.run_expect(&mut n2_command(vec!["out$foo"]))?;
+    assert!(space.read("out$foo").is_ok());
     Ok(())
 }
 
@@ -449,5 +501,23 @@ build foo: write_file
     )?;
     space.run_expect(&mut n2_command(vec!["foo"]))?;
     assert_eq!(space.read("foo")?, b"Hello, world!\n");
+    Ok(())
+}
+
+#[test]
+fn cycle() -> anyhow::Result<()> {
+    let space = TestSpace::new()?;
+    space.write(
+        "build.ninja",
+        "
+build a: phony b
+build b: phony c
+build c: phony a
+",
+    )?;
+    space.write("in", "")?;
+    let out = space.run(&mut n2_command(vec!["a"]))?;
+    assert_output_contains(&out, "dependency cycle: a -> b -> c -> a");
+
     Ok(())
 }
