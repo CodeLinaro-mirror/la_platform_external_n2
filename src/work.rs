@@ -1,5 +1,6 @@
 //! Build runner, choosing and executing tasks as determined by out of date inputs.
 
+use crate::trace::CompleteEvent;
 use crate::{
     canon::canon_path, db, densemap::DenseMap, graph::*, hash, process, progress,
     progress::Progress, signal, smallmap::SmallMap, task, trace,
@@ -788,10 +789,10 @@ impl<'a> Work<'a> {
                 self.progress.task_output(id, line);
             });
             let build = &self.graph.builds[task.buildid];
-            trace::if_enabled(|t| {
+            if trace::is_enabled() {
                 let desc = progress::build_message(build);
-                t.write_complete(&desc, task.tid + 1, task.span.0, task.span.1);
-            });
+                trace::trace(trace::TraceEvent::Complete(CompleteEvent::new_owned(desc, task.tid + 1, task.span.0, task.span.1)));
+            }
 
             self.progress
                 .task_finished(task.buildid, build, &task.result);
