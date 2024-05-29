@@ -45,6 +45,10 @@ impl<T> ConcurrentLinkedList<T> {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.head.load(Ordering::Relaxed).is_null()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         ConcurrentLinkedListIterator {
             cur: self.head.load(Ordering::Relaxed),

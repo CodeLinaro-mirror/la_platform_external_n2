@@ -6,6 +6,7 @@ mod discovered;
 mod include_and_subninja;
 mod missing;
 mod regen;
+mod tools;
 mod validations;
 
 use anyhow::anyhow;
