@@ -1,4 +1,3 @@
-use anyhow::bail;
 use core::slice;
 use std::{path::Path, sync::Mutex};
 
@@ -30,7 +29,7 @@ mod mmap {
             }
         }
 
-        pub fn read_file(&self, path: &Path) -> anyhow::Result<&[u8]> {
+        pub fn read_file(&self, path: &Path) -> std::io::Result<&[u8]> {
             let page_size = unsafe { sysconf(_SC_PAGESIZE) } as usize;
             let file = std::fs::File::open(path)?;
             let fd = file.as_fd().as_raw_fd();
@@ -40,7 +39,10 @@ mod mmap {
                 // size + 1 to add a null terminator.
                 let addr = mmap(null_mut(), mapping_size, PROT_READ, MAP_PRIVATE, fd, 0);
                 if addr == MAP_FAILED {
-                    bail!("mmap failed");
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        "mmap failed",
+                    ));
                 }
 
                 let addr2 = mmap(
@@ -52,7 +54,10 @@ mod mmap {
                     0,
                 );
                 if addr2 == MAP_FAILED {
-                    bail!("mmap failed");
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        "mmap failed",
+                    ));
                 }
                 *(addr.add(mapping_size).sub(page_size) as *mut u8) = 0;
                 // The manpages say the extra bytes past the end of the file are
@@ -109,7 +114,7 @@ mod read {
             }
         }
 
-        pub fn read_file(&self, path: &Path) -> anyhow::Result<&[u8]> {
+        pub fn read_file(&self, path: &Path) -> std::io::Result<&[u8]> {
             let bytes = read_file_with_nul(path)?;
             let addr = bytes.as_ptr();
             let len = bytes.len();

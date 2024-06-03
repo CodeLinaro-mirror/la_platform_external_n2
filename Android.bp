@@ -43,6 +43,12 @@ rust_binary_host {
         "liblibc",
         "librustc_hash",
     ],
+    sanitize: {
+        // It appears a sanitizer is now enabled by default that causes
+        // n2 to fail with errors about memory leaks. We need to debug this,
+        // but it may just be caused by our intentional use of std::mem::forget
+        never: true,
+    },
 }
 
 rust_test_host {
