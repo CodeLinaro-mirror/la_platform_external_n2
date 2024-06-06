@@ -334,24 +334,30 @@ impl Build {
     }
 
     fn get_binding(&self, key: &str, escape_special_vars: bool) -> Option<String> {
+        let scope = self.scope.as_ref().unwrap();
+
+        // interestingly, the lookup order is to start with the build -> scope,
+        // but if the build doesn't have the binding, fall back to
+        // rule -> implicits -> build -> scope. A more logical order might
+        // always be rule -> (implicits -> ) build -> scope, which does work
+        // for the android build, but gets incorrect descriptions.
+        // The description from the rule is used instead of from the build.
+        if let Some(x) = self.bindings.get(key) {
+            return Some(x.evaluate(&[], scope, self.scope_position));
+        }
+
         let implicit_vars = BuildImplicitVars {
             explicit_ins: &self.ins.ids[..self.ins.explicit],
             explicit_outs: &self.outs.ids[..self.outs.explicit],
             escape: escape_special_vars,
         };
-        let scope = self.scope.as_ref().unwrap();
+
         let rule = scope.get_rule(&self.rule, self.scope_position).unwrap();
-        Some(match rule.vars.get(key) {
-            Some(val) => val.evaluate(
-                &[&implicit_vars, &self.bindings],
-                scope,
-                self.scope_position,
-            ),
-            None => self
-                .bindings
-                .get(key)?
-                .evaluate(&[], scope, self.scope_position),
-        })
+        Some(rule.vars.get(key)?.evaluate(
+            &[&implicit_vars, &self.bindings],
+            scope,
+            self.scope_position
+        ))
     }
 
     pub fn get_rspfile(&self) -> anyhow::Result<Option<RspFile>> {
