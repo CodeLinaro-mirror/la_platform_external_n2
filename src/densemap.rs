@@ -44,6 +44,10 @@ impl<K: Index, V> DenseMap<K, V> {
         }
     }
 
+    pub fn reserve(&mut self, additional: usize) {
+        self.vec.reserve(additional)
+    }
+
     pub fn lookup(&self, k: K) -> Option<&V> {
         self.vec.get(k.index())
     }

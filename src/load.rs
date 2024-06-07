@@ -413,79 +413,78 @@ pub struct State {
 pub fn read(build_filename: &str) -> anyhow::Result<State> {
     let build_filename = canon_path(build_filename);
     let file_pool = FilePool::new();
-    let files = GraphFiles::default();
     let num_threads = available_parallelism()?.get();
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(num_threads)
         .build()?;
-    let (defaults, builddir, pools, builds) =
-        trace::scope("loader.read_file", || -> anyhow::Result<_> {
-            pool.scope(|_| {
-                let mut results = subninja(num_threads, &files, &file_pool, build_filename, None)?;
+    trace::scope("loader.read_file", || -> anyhow::Result<_> {
+        pool.scope(|_| {
+            let files = GraphFiles::default();
+            let mut results = subninja(num_threads, &files, &file_pool, build_filename, None)?;
 
-                let mut pools = SmallMap::default();
-                let mut defaults = Vec::new();
-                let mut num_builds = 0;
-                trace::scope("add pools and defaults", || -> anyhow::Result<()> {
-                    for clump in &mut results.clumps {
-                        for pool in &clump.pools {
-                            if !pools.insert_if_absent(pool.name.to_owned(), pool.depth) {
-                                bail!("duplicate pool {}", pool.name);
-                            }
+            let mut pools = SmallMap::default();
+            let mut defaults = Vec::new();
+            let mut num_builds = 0;
+            trace::scope("add pools and defaults", || -> anyhow::Result<()> {
+                for clump in &mut results.clumps {
+                    for pool in &clump.pools {
+                        if !pools.insert_if_absent(pool.name.to_owned(), pool.depth) {
+                            bail!("duplicate pool {}", pool.name);
                         }
-                        for default in &mut clump.defaults {
-                            defaults.append(&mut default.evaluated);
-                        }
-                        num_builds += clump.builds.len();
                     }
-                    Ok(())
-                })?;
-                let mut builds = trace::scope("allocate and concat builds", || {
-                    let mut builds = Vec::with_capacity(num_builds);
-                    for clump in &mut results.clumps {
-                        builds.append(&mut clump.builds);
+                    for default in &mut clump.defaults {
+                        defaults.append(&mut default.evaluated);
                     }
-                    builds
-                });
-                let builddir = results.builddir.take();
-                drop(results);
-                // Turns out munmap is rather slow, unmapping the android ninja
-                // files takes ~150ms. Do this in parallel with initialize_build.
-                rayon::spawn(move || {
-                    drop(file_pool);
-                });
-                trace::scope("initialize builds", move || {
-                    builds
-                        .par_iter_mut()
-                        .enumerate()
-                        .try_for_each(|(id, build)| {
-                            build.id = BuildId::from(id);
-                            graph::Graph::initialize_build(build)
-                        })?;
-                    Ok((defaults, builddir, pools, builds))
-                })
+                    num_builds += clump.builds.len();
+                }
+                Ok(())
+            })?;
+            let mut builds = trace::scope("allocate and concat builds", || {
+                let mut builds = Vec::with_capacity(num_builds);
+                for clump in &mut results.clumps {
+                    builds.append(&mut clump.builds);
+                }
+                builds
+            });
+            let builddir = results.builddir.take();
+            drop(results);
+            // Turns out munmap is rather slow, unmapping the android ninja
+            // files takes ~150ms. Do this in parallel with initialize_build.
+            rayon::spawn(move || {
+                drop(file_pool);
+            });
+            trace::scope("initialize builds", || {
+                builds
+                    .par_iter_mut()
+                    .enumerate()
+                    .try_for_each(|(id, build)| {
+                        build.id = BuildId::from(id);
+                        graph::Graph::initialize_build(build)
+                    })
+            })?;
+
+            let mut graph = Graph::new(builds, files)?;
+            let mut hashes = graph::Hashes::default();
+
+            let db = trace::scope("db::open", || {
+                let mut db_path = PathBuf::from(".n2_db");
+                if let Some(builddir) = &builddir {
+                    db_path = Path::new(&builddir).join(db_path);
+                    if let Some(parent) = db_path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                };
+                db::open(&db_path, &mut graph, &mut hashes)
             })
-        })?;
+            .map_err(|err| anyhow!("load .n2_db: {}", err))?;
 
-    let mut graph = Graph::new(builds, files)?;
-    let mut hashes = graph::Hashes::default();
-    let db = trace::scope("db::open", || {
-        let mut db_path = PathBuf::from(".n2_db");
-        if let Some(builddir) = &builddir {
-            db_path = Path::new(&builddir).join(db_path);
-            if let Some(parent) = db_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-        };
-        db::open(&db_path, &mut graph, &mut hashes)
-    })
-    .map_err(|err| anyhow!("load .n2_db: {}", err))?;
-
-    Ok(State {
-        graph,
-        db,
-        hashes,
-        default: defaults,
-        pools,
+            Ok(State {
+                graph,
+                db,
+                hashes,
+                default: defaults,
+                pools,
+            })
+        })
     })
 }
