@@ -28,6 +28,7 @@ rust_library_host {
         "librustc_hash",
         "libninja_frontend_protos",
         "libprotobuf",
+        "libtikv_jemallocator",
     ],
 }
 
@@ -64,6 +65,7 @@ rust_test_host {
         "librustc_hash",
         "libninja_frontend_protos",
         "libprotobuf",
+        "libtikv_jemallocator",
     ],
 }
 
