@@ -527,18 +527,31 @@ impl<'a> Work<'a> {
             }
         }
 
-        let input_was_missing = self.graph.builds[id]
+        // Check for missing input files, which should not be possible
+        // because they would be requested to be built previously, and if their
+        // build failed, the following missing output file check would've
+        // failed.
+        let missing_input_file = self.graph.builds[id]
             .dirtying_ins()
             .iter()
-            .any(|file| self.file_state.get(file.as_ref()).unwrap() == MTime::Missing);
+            .find(|file| self.file_state.get(file.as_ref()).unwrap() == MTime::Missing);
+        if let Some(missing) = missing_input_file {
+            anyhow::bail!(
+                "{}: input file missing: {}",
+                self.graph.builds[id].location,
+                missing.name
+            );
+        }
 
         // Update any cached state of the output files to reflect their new state.
-        let output_was_missing = self.stat_all_outputs(id)?.is_some();
-
-        if input_was_missing || output_was_missing {
-            // If a file is missing, don't record the build in in the db.
-            // It will be considered dirty next time anyway due to the missing file.
-            return Ok(());
+        // Also error out if any output files were not created by the command.
+        let missing_output_file = self.stat_all_outputs(id)?;
+        if let Some(missing) = missing_output_file {
+            anyhow::bail!(
+                "{}: output file missing after successful execution: {}",
+                self.graph.builds[id].location,
+                missing.name
+            );
         }
 
         let build = &self.graph.builds[id];
