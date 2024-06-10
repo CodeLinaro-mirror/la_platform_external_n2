@@ -44,6 +44,10 @@ impl<K: Index, V> DenseMap<K, V> {
         }
     }
 
+    pub fn reserve(&mut self, additional: usize) {
+        self.vec.reserve(additional)
+    }
+
     pub fn lookup(&self, k: K) -> Option<&V> {
         self.vec.get(k.index())
     }
@@ -56,6 +60,10 @@ impl<K: Index, V> DenseMap<K, V> {
         let id = self.next_id();
         self.vec.push(val);
         id
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &V> + '_ {
+        self.vec.iter()
     }
 }
 

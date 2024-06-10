@@ -430,6 +430,9 @@ impl<'a> FrontendProtoProgress<'a> {
         let size: u32 = proto.compute_size().try_into().unwrap();
         self.output.write_raw_varint32(size)?;
         proto.write_to_with_cached_sizes(&mut self.output)?;
+        // There may be a long gap before the next progress update, so flush
+        // the output immediately so the message is displayed in the UI quickly.
+        self.output.flush()?;
         Ok(())
     }
 }

@@ -1,124 +1,96 @@
 //! Chrome trace output.
 
+use std::borrow::Cow;
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{self, BufWriter, Write};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-static mut TRACE: Option<Trace> = None;
+use crate::concurrent_linked_list::ConcurrentLinkedList;
 
-pub struct Trace {
+static TRACE: ConcurrentLinkedList<TraceEvent> = ConcurrentLinkedList::new();
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+
+#[non_exhaustive] // potentially add instant later
+pub enum TraceEvent {
+    Complete(CompleteEvent),
+}
+
+impl TraceEvent {
+    pub fn write_json(&self, w: &mut dyn std::io::Write, start: Instant) -> io::Result<()> {
+        match self {
+            TraceEvent::Complete(e) => {
+                write!(
+                    w,
+                    "{{\"pid\":0, \"name\":{:?}, \"ts\":{}, \"tid\": {}, \"ph\":\"X\", \"dur\":{}}}",
+                    e.name,
+                    e.start.duration_since(start).as_micros(),
+                    e.tid,
+                    e.end.duration_since(e.start).as_micros()
+                )
+            },
+        }
+    }
+}
+
+pub struct CompleteEvent {
+    name: Cow<'static, str>,
+    tid: usize,
     start: Instant,
-    w: BufWriter<File>,
-    count: usize,
+    end: Instant,
 }
 
-impl Trace {
-    fn new(path: &str) -> std::io::Result<Self> {
-        let mut w = BufWriter::new(File::create(path)?);
-        writeln!(w, "[")?;
-        Ok(Trace {
-            start: Instant::now(),
-            w,
-            count: 0,
-        })
+impl CompleteEvent {
+    pub fn new(name: &'static str, tid: usize, start: Instant, end: Instant) -> Self {
+        Self { name: Cow::Borrowed(name), tid, start, end }
     }
-
-    fn write_event_prefix(&mut self, name: &str, ts: Instant) {
-        if self.count > 0 {
-            write!(self.w, ",").unwrap();
-        }
-        self.count += 1;
-        write!(
-            self.w,
-            "{{\"pid\":0, \"name\":{:?}, \"ts\":{}, ",
-            name,
-            ts.duration_since(self.start).as_micros(),
-        )
-        .unwrap();
-    }
-
-    pub fn write_complete(&mut self, name: &str, tid: usize, start: Instant, end: Instant) {
-        self.write_event_prefix(name, start);
-        writeln!(
-            self.w,
-            "\"tid\": {}, \"ph\":\"X\", \"dur\":{}}}",
-            tid,
-            end.duration_since(start).as_micros()
-        )
-        .unwrap();
-    }
-
-    fn scope<T>(&mut self, name: &str, f: impl FnOnce() -> T) -> T {
-        let start = Instant::now();
-        let result = f();
-        let end = Instant::now();
-        self.write_complete(name, 0, start, end);
-        result
-    }
-
-    /*
-    These functions were useful when developing, but are currently unused.
-
-    pub fn write_instant(&mut self, name: &str) {
-        self.write_event_prefix(name, Instant::now());
-        writeln!(self.w, "\"ph\":\"i\"}}").unwrap();
-    }
-
-    pub fn write_counts<'a>(
-        &mut self,
-        name: &str,
-        counts: impl Iterator<Item = &'a (&'a str, usize)>,
-    ) {
-        self.write_event_prefix(name, Instant::now());
-        write!(self.w, "\"ph\":\"C\", \"args\":{{").unwrap();
-        for (i, (name, count)) in counts.enumerate() {
-            if i > 0 {
-                write!(self.w, ",").unwrap();
-            }
-            write!(self.w, "\"{}\":{}", name, count).unwrap();
-        }
-        writeln!(self.w, "}}}}").unwrap();
-    }
-    */
-
-    fn close(&mut self) {
-        self.write_complete("main", 0, self.start, Instant::now());
-        writeln!(self.w, "]").unwrap();
-        self.w.flush().unwrap();
+    pub fn new_owned(name: String, tid: usize, start: Instant, end: Instant) -> Self {
+        Self { name: Cow::Owned(name), tid, start, end }
     }
 }
 
-pub fn open(path: &str) -> std::io::Result<()> {
-    let trace = Trace::new(path)?;
-    // Safety: accessing global mut, not threadsafe.
-    unsafe {
-        TRACE = Some(trace);
+pub fn enable_tracing() {
+    ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn trace(event: TraceEvent) {
+    if is_enabled() {
+        TRACE.prepend(event);
     }
+}
+
+pub fn write_trace_file(path: &str, start: Instant) -> std::io::Result<()> {
+    if !is_enabled() {
+        return Ok(())
+    }
+    let mut w = BufWriter::new(File::create(path)?);
+    writeln!(w, "[")?;
+    for (i, event) in TRACE.iter().enumerate() {
+        if i > 0 {
+            write!(w, ",")?;
+        }
+        event.write_json(&mut w, start)?;
+        writeln!(&mut w)?;
+    }
+    writeln!(w, "]")?;
     Ok(())
 }
 
 #[inline]
-pub fn if_enabled(f: impl FnOnce(&mut Trace)) {
-    // Safety: accessing global mut, not threadsafe.
-    unsafe {
-        match &mut TRACE {
-            None => {}
-            Some(t) => f(t),
-        }
-    }
+pub fn is_enabled() -> bool {
+    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 #[inline]
 pub fn scope<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
-    // Safety: accessing global mut, not threadsafe.
-    unsafe {
-        match &mut TRACE {
-            None => f(),
-            Some(t) => t.scope(name, f),
-        }
+    if is_enabled() {
+        let start = Instant::now();
+        let result = f();
+        let end = Instant::now();
+        TRACE.prepend(TraceEvent::Complete(CompleteEvent::new(name, 0, start, end)));
+        result
+    } else {
+        f()
     }
-}
-
-pub fn close() {
-    if_enabled(|t| t.close());
 }

@@ -21,13 +21,10 @@ mod signal;
 mod smallmap;
 mod task;
 mod terminal;
+mod tools;
 mod trace;
 mod work;
 
-// TODO: Import Jemalloc into android and re-enable it here.
-// #[cfg(not(any(windows, target_arch = "wasm32")))]
-// use jemallocator::Jemalloc;
-
-// #[cfg(not(any(windows, target_arch = "wasm32")))]
-// #[global_allocator]
-// static GLOBAL: Jemalloc = Jemalloc;
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;

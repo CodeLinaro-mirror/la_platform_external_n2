@@ -16,26 +16,26 @@ fn missing_input() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
-fn missing_generated() -> anyhow::Result<()> {
+fn missing_output_file_gives_error() -> anyhow::Result<()> {
+    use anyhow::bail;
+
     let space = TestSpace::new()?;
     space.write(
         "build.ninja",
-        &[
-            TOUCH_RULE,
-            ECHO_RULE,
-            "build mid: echo",      // never writes output
-            "build out: touch mid", // uses never-written output
-            "",
-        ]
-        .join("\n"),
+        "
+rule myrule
+  command = touch out2
+build out: myrule
+",
     )?;
 
-    // https://github.com/evmar/n2/issues/69
-
-    let out = space.run_expect(&mut n2_command(vec!["out"]))?;
-    assert_output_contains(&out, "echo mid");
-    assert_output_contains(&out, "touch out");
+    let out = space.run(&mut n2_command(vec!["out"]))?;
+    if out.status.success() {
+        bail!("expected error, got success");
+    }
+    assert_output_contains(&out, "output file missing after successful execution: out");
 
     Ok(())
 }

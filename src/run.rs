@@ -1,10 +1,8 @@
 use crate::{
-    load,
-    progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress},
-    terminal, trace, work,
+    load, progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress}, terminal, tools, trace, work
 };
 use anyhow::anyhow;
-use std::{convert::TryInto, path::Path};
+use std::{convert::TryInto, path::Path, time::Instant};
 
 fn build(
     options: work::Options,
@@ -197,7 +195,7 @@ fn run_impl() -> anyhow::Result<i32> {
                 println!("  trace    generate json performance trace");
                 return Ok(1);
             }
-            "trace" => trace::open("trace.json")?,
+            "trace" => trace::enable_tracing(),
             _ => anyhow::bail!("unknown -d {:?}, use -d list to list", debug),
         }
     }
@@ -217,7 +215,8 @@ fn run_impl() -> anyhow::Result<i32> {
         match tool.as_str() {
             "list" => {
                 println!("subcommands:");
-                println!("  (none yet, but see README if you're looking here trying to get CMake to work)");
+                println!("  targets  list targets by their rule or depth in the DAG");
+                println!("  (see the README if you're looking here trying to get CMake to work)");
                 return Ok(1);
             }
             "compdb" if fake_ninja_compat => {
@@ -234,6 +233,7 @@ fn run_impl() -> anyhow::Result<i32> {
                 // on.
                 options.adopt = true;
             }
+            "targets" => return tools::tool_targets(&args.build_file, &args.targets),
             _ => {
                 anyhow::bail!("unknown -t {:?}, use -t list to list", tool);
             }
@@ -268,7 +268,8 @@ fn run_impl() -> anyhow::Result<i32> {
 }
 
 pub fn run() -> anyhow::Result<i32> {
+    let start = Instant::now();
     let res = run_impl();
-    trace::close();
+    trace::write_trace_file("trace.json", start)?;
     res
 }

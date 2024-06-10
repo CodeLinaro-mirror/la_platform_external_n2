@@ -19,7 +19,7 @@ struct ConcurrentLinkedListNode<T> {
 }
 
 impl<T> ConcurrentLinkedList<T> {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         ConcurrentLinkedList {
             head: AtomicPtr::new(null_mut()),
         }
@@ -43,6 +43,10 @@ impl<T> ConcurrentLinkedList<T> {
                 }
             }
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.head.load(Ordering::Relaxed).is_null()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &T> {

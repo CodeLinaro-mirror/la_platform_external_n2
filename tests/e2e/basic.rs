@@ -291,20 +291,20 @@ rule touch_in
     Ok(())
 }
 
+// cfg(unix) because I don't have a windows computer to test it on, but it's
+// really a windows-focused test
+#[cfg(unix)]
 #[test]
 fn showincludes() -> anyhow::Result<()> {
     let space = TestSpace::new()?;
     space.write(
         "build.ninja",
-        &[
-            ECHO_RULE,
-            "
-build out: echo
-  text = Note: including file: foo
+        "
+rule myrule
+  command = touch out && echo Note: including file: foo
+build out: myrule
   deps = msvc
 ",
-        ]
-        .join("\n"),
     )?;
     space.write("foo", "")?;
 
@@ -332,7 +332,7 @@ var = 123
 rule custom
   command = $cmd $var
 build out: custom
-  cmd = echo $var hello
+  cmd = touch out && echo $var hello
 ",
         ]
         .join("\n"),
