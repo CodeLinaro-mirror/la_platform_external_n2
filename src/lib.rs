@@ -25,6 +25,6 @@ mod tools;
 mod trace;
 mod work;
 
-#[cfg(not(any(windows, target_arch = "wasm32")))]
+#[cfg(target_os = "linux")]
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
