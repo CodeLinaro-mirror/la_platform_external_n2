@@ -2,6 +2,7 @@ use crate::{
     load, progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress}, terminal, tools, trace, work
 };
 use anyhow::anyhow;
+use log::debug;
 use std::{convert::TryInto, path::Path, time::Instant};
 
 fn build(
@@ -102,6 +103,7 @@ fn build(
 
     progress.build_finished();
 
+    debug!("finished build()");
     // Include any tasks from initial build in final count of steps.
     Ok(tasks.map(|n| n + tasks_finished))
 }
@@ -264,6 +266,7 @@ fn run_impl() -> anyhow::Result<i32> {
         }
     }
 
+    debug!("finished run_impl()");
     Ok(0)
 }
 

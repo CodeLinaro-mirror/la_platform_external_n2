@@ -50,6 +50,7 @@ rust_binary_host {
         "libargh",
         "libenv_logger",
         "liblibc",
+        "liblog_rust",
         "librustc_hash",
     ],
     sanitize: {

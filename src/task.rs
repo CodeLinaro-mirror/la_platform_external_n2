@@ -246,6 +246,7 @@ impl Runner {
             debug!("task finished, sending Message::done for bid {:?}, command: {}", id, cmdline);
             // The send will only fail if the receiver disappeared, e.g. due to shutting down.
             let _ = tx.send(Message::Done(task));
+            debug!("sent Message::done for bid {:?}, command: {}", id, cmdline);
         });
         self.running += 1;
         Ok(())
