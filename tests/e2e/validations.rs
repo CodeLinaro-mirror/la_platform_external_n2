@@ -67,8 +67,12 @@ build out: touch |@ validation_input
 build validation_input: fail
 ",
     )?;
-    let output = space.run(&mut n2_command(vec!["out"]))?;
-    assert!(!output.status.success());
+    // TODO(b/318434287): Remove logging after debugging issue
+    let mut cmd = n2_command(vec!["out"]);
+    cmd.current_dir(space.path());
+    cmd.env("RUST_LOG", "debug");
+    let status = cmd.status()?;
+    assert!(!status.success());
     Ok(())
 }
 

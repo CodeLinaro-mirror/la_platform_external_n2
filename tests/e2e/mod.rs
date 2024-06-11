@@ -117,6 +117,10 @@ impl TestSpace {
         Ok(out)
     }
 
+    pub fn path(&self) -> &std::path::Path {
+        self.dir.path()
+    }
+
     /// Persist the temp dir locally and abort the test.  Debugging helper.
     #[allow(dead_code)]
     pub fn eject(self) -> ! {

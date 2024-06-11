@@ -15,6 +15,7 @@ use crate::{
     scanner::{self, format_parse_error, Scanner},
 };
 use anyhow::{anyhow, bail};
+use log::debug;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
@@ -213,6 +214,8 @@ impl Runner {
         let rspfile = build.get_rspfile()?;
         let parse_showincludes = build.get_parse_showincludes()?;
 
+        debug!("Starting task: {}", cmdline);
+
         let tid = self.tids.claim();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -239,6 +242,8 @@ impl Runner {
                 span: (start, finish),
                 result,
             };
+
+            debug!("task finished, sending Message::done for bid {:?}, command: {}", id, cmdline);
             // The send will only fail if the receiver disappeared, e.g. due to shutting down.
             let _ = tx.send(Message::Done(task));
         });
@@ -252,6 +257,7 @@ impl Runner {
             match self.rx.recv().unwrap() {
                 Message::Output((bid, line)) => output(bid, line),
                 Message::Done(task) => {
+                    debug!("received Message::Done for bid {:?}", task.buildid);
                     self.tids.release(task.tid);
                     self.running -= 1;
                     return task;

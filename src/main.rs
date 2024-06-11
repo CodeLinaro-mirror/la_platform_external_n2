@@ -1,4 +1,5 @@
 fn main() {
+    env_logger::init();
     let exit_code = match n2::run::run() {
         Ok(code) => code,
         Err(err) => {

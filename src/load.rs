@@ -11,6 +11,7 @@ use crate::{
     trace,
 };
 use anyhow::{anyhow, bail};
+use log::debug;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
@@ -143,6 +144,7 @@ fn subninja<'thread, 'text>(
 where
     'text: 'thread,
 {
+    debug!("Started loading subninja: {}", path);
     let path = PathBuf::from(path);
     let top_level_scope = parent_scope.is_none();
     let mut scope = Scope::new(parent_scope);
@@ -412,6 +414,7 @@ pub struct State {
 /// Load build.ninja/.n2_db and return the loaded build graph and state.
 pub fn read(build_filename: &str) -> anyhow::Result<State> {
     let build_filename = canon_path(build_filename);
+    debug!("Started loading {}", build_filename);
     let file_pool = FilePool::new();
     let num_threads = available_parallelism()?.get();
     let pool = rayon::ThreadPoolBuilder::new()
@@ -477,6 +480,7 @@ pub fn read(build_filename: &str) -> anyhow::Result<State> {
                 db::open(&db_path, &mut graph, &mut hashes)
             })
             .map_err(|err| anyhow!("load .n2_db: {}", err))?;
+            debug!("successfully loaded ninja file");
 
             Ok(State {
                 graph,
