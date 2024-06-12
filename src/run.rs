@@ -164,7 +164,7 @@ struct Args {
     targets: Vec<String>,
 }
 
-fn run_impl() -> anyhow::Result<i32> {
+fn run_impl() -> anyhow::Result<u8> {
     let mut fake_ninja_compat = Path::new(&std::env::args().next().unwrap())
         .file_name()
         .unwrap()
@@ -270,7 +270,7 @@ fn run_impl() -> anyhow::Result<i32> {
     Ok(0)
 }
 
-pub fn run() -> anyhow::Result<i32> {
+pub fn run() -> anyhow::Result<u8> {
     let start = Instant::now();
     let res = run_impl();
     trace::write_trace_file("trace.json", start)?;

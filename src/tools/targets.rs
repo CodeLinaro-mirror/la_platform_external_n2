@@ -19,7 +19,7 @@ use anyhow::bail;
 //           by any build.
 //   - all: prints out the output files of all builds and the name of the rule
 //          used to produce them.
-pub fn tool_targets(build_file: &str, args: &Vec<String>) -> anyhow::Result<i32> {
+pub fn tool_targets(build_file: &str, args: &Vec<String>) -> anyhow::Result<u8> {
     let state = load::read(build_file)?;
     match args.first().map(|x| x.as_str()) {
         Some("all") => tool_targets_all(&args[1..], state)?,
