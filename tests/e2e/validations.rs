@@ -71,7 +71,9 @@ build validation_input: fail
     let mut cmd = n2_command(vec!["out"]);
     cmd.current_dir(space.path());
     cmd.env("RUST_LOG", "debug");
+    eprintln!("About to run n2 during build_fails_when_validation_fails");
     let status = cmd.status()?;
+    eprintln!("Finished running n2 during build_fails_when_validation_fails");
     assert!(!status.success());
     Ok(())
 }
