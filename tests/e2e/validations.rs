@@ -106,7 +106,9 @@ build validation_input: fail
         let mut found = false;
         for entry in std::fs::read_dir(space.path())? {
             let entry = entry?;
-            if entry.file_name().into_string().unwrap().starts_with("core") {
+            let file_name = entry.file_name().into_string().unwrap();
+            eprintln!("File in test dir: {}", file_name);
+            if file_name.starts_with("core") {
                 let dst = dist_dir.join(entry.file_name());
                 eprintln!("Copying core dump file from {} to {}", entry.path().display(), dst.display());
                 std::fs::copy(entry.path(), dst)?;
