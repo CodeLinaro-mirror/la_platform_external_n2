@@ -53,6 +53,8 @@ build validation_input: build_slow
 #[cfg(unix)]
 #[test]
 fn build_fails_when_validation_fails() -> anyhow::Result<()> {
+    use anyhow::bail;
+
     let space = TestSpace::new()?;
     space.write(
         "build.ninja",
@@ -67,8 +69,57 @@ build out: touch |@ validation_input
 build validation_input: fail
 ",
     )?;
-    let output = space.run(&mut n2_command(vec!["out"]))?;
-    assert!(!output.status.success());
+    // TODO(b/318434287): Remove logging after debugging issue
+    let mut cmd = n2_command(vec!["out"]);
+    cmd.current_dir(space.path());
+    cmd.env("RUST_LOG", "debug");
+    eprintln!("About to run n2 during build_fails_when_validation_fails");
+    let mut child = cmd.spawn()?;
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    if let Some(status) = child.try_wait()? {
+        eprintln!("Finished running n2 during build_fails_when_validation_fails");
+        assert!(!status.success());
+    } else {
+        // it's hung, kill it with SIGSEGV and collect its core dump
+        eprintln!("Sending SIGSEGV to n2, id: {}", child.id().to_string());
+        assert!(std::process::Command::new("kill")
+            .args(["-11", &child.id().to_string()])
+            .status()?.success());
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if let Some(_) = child.try_wait()? {
+            eprintln!("n2 exited after the SIGSEGV");
+        } else {
+            // for some reason it seems to take 2 SIGSEGVs to kill it
+            eprintln!("n2 did not exit after the SIGSEGV, trying again");
+            assert!(std::process::Command::new("kill")
+                .args(["-11", &child.id().to_string()])
+                .status()?.success());
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if let Some(_) = child.try_wait()? {
+                eprintln!("n2 exited after the 2nd SIGSEGV");
+            } else {
+                eprintln!("n2 did not exit after the 2nd SIGSEGV");
+            }
+        }
+        let dist_dir = std::env::var("DIST_DIR")?;
+        let dist_dir = std::path::Path::new(&dist_dir);
+        let mut found = false;
+        for entry in std::fs::read_dir(space.path())? {
+            let entry = entry?;
+            if entry.file_name().into_string().unwrap().starts_with("core") {
+                let dst = dist_dir.join(entry.file_name());
+                eprintln!("Copying core dump file from {} to {}", entry.path().display(), dst.display());
+                std::fs::copy(entry.path(), dst)?;
+                found = true;
+            }
+        }
+        std::fs::copy(n2_binary(), dist_dir.join("n2"))?;
+        if !found {
+            eprintln!("No core dump found");
+        }
+        bail!("n2 hung forever, check for core dump");
+    }
+
     Ok(())
 }
 

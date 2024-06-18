@@ -2,6 +2,7 @@ use crate::{
     load, progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress}, terminal, tools, trace, work
 };
 use anyhow::anyhow;
+use log::debug;
 use std::{convert::TryInto, path::Path, time::Instant};
 
 fn build(
@@ -102,6 +103,7 @@ fn build(
 
     progress.build_finished();
 
+    debug!("finished build()");
     // Include any tasks from initial build in final count of steps.
     Ok(tasks.map(|n| n + tasks_finished))
 }
@@ -162,7 +164,7 @@ struct Args {
     targets: Vec<String>,
 }
 
-fn run_impl() -> anyhow::Result<i32> {
+fn run_impl() -> anyhow::Result<u8> {
     let mut fake_ninja_compat = Path::new(&std::env::args().next().unwrap())
         .file_name()
         .unwrap()
@@ -264,10 +266,11 @@ fn run_impl() -> anyhow::Result<i32> {
         }
     }
 
+    debug!("finished run_impl()");
     Ok(0)
 }
 
-pub fn run() -> anyhow::Result<i32> {
+pub fn run() -> anyhow::Result<u8> {
     let start = Instant::now();
     let res = run_impl();
     trace::write_trace_file("trace.json", start)?;

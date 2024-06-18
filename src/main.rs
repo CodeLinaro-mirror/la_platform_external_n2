@@ -1,4 +1,7 @@
-fn main() {
+use log::debug;
+
+fn main() -> std::process::ExitCode {
+    env_logger::init();
     let exit_code = match n2::run::run() {
         Ok(code) => code,
         Err(err) => {
@@ -6,7 +9,6 @@ fn main() {
             1
         }
     };
-    if exit_code != 0 {
-        std::process::exit(exit_code);
-    }
+    debug!("Exiting from main with exit code {}", exit_code);
+    exit_code.into()
 }

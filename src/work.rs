@@ -1,5 +1,7 @@
 //! Build runner, choosing and executing tasks as determined by out of date inputs.
 
+use log::{debug, log_enabled};
+
 use crate::trace::CompleteEvent;
 use crate::{
     canon::canon_path, db, densemap::DenseMap, graph::*, hash, process, progress,
@@ -173,6 +175,11 @@ impl BuildStates {
         // This function is called on all state transitions.
         // We get 'prev', the previous state, and 'state', the new state.
         let prev = std::mem::replace(&mut self.states[id], state);
+
+        if log_enabled!(log::Level::Debug) {
+            let cmd = build.get_cmdline().unwrap_or("<no command>".to_owned());
+            debug!("build `{}` transitioned from state {:?} to {:?}", cmd, prev, state);
+        }
 
         // We skip user-facing counters for phony builds.
         let skip_ui_count = build.get_cmdline().is_none();
@@ -731,6 +738,7 @@ impl<'a> Work<'a> {
     pub fn run(&mut self) -> anyhow::Result<Option<usize>> {
         #[cfg(unix)]
         signal::register_sigint();
+        debug!("started work::run");
         let mut tasks_done = 0;
         let mut tasks_failed = 0;
         let mut runner = task::Runner::new(self.options.parallelism);
@@ -793,14 +801,17 @@ impl<'a> Work<'a> {
             if !runner.is_running() {
                 if tasks_failed > 0 {
                     // No more progress can be made, hopefully due to tasks that failed.
+                    debug!("exiting main work loop because there are no more running tasks and a task failed");
                     break;
                 }
                 panic!("BUG: no work to do and runner not running");
             }
 
+            debug!("waiting for task to finish...");
             let task = runner.wait(|id, line| {
                 self.progress.task_output(id, line);
             });
+            debug!("got a finished task");
             let build = &self.graph.builds[task.buildid];
             if trace::is_enabled() {
                 let desc = progress::build_message(build);
@@ -814,6 +825,7 @@ impl<'a> Work<'a> {
                     if let Some(failures_left) = &mut self.options.failures_left {
                         *failures_left -= 1;
                         if *failures_left == 0 {
+                            debug!("Hit the maximum amount of failures allowed, exiting early");
                             return Ok(None);
                         }
                     }
@@ -823,6 +835,7 @@ impl<'a> Work<'a> {
                 }
                 process::Termination::Interrupted => {
                     // If the task was interrupted bail immediately.
+                    debug!("A task was interrupted, exiting early");
                     return Ok(None);
                 }
                 process::Termination::Success => {
@@ -832,6 +845,8 @@ impl<'a> Work<'a> {
                 }
             };
         }
+
+        debug!("exited main work loop");
 
         // If the user ctl-c's, it likely caused a subtask to fail.
         // But at least for the LLVM test suite it can catch sigint and print
