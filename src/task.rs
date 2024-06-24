@@ -186,6 +186,7 @@ pub struct Runner {
     pub running: usize,
     tids: ThreadIds,
     parallelism: usize,
+    join_handles: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Runner {
@@ -197,6 +198,7 @@ impl Runner {
             running: 0,
             tids: ThreadIds::default(),
             parallelism,
+            join_handles: Vec::new(),
         }
     }
 
@@ -208,7 +210,22 @@ impl Runner {
         self.running > 0
     }
 
+    fn cleanup_join_handles(&mut self) {
+        let mut i = 0;
+        while i < self.join_handles.len() {
+            if self.join_handles[i].is_finished() {
+                self.join_handles.swap_remove(i).join().unwrap();
+            } else {
+                i += 1;
+            }
+        }
+    }
+
     pub fn start(&mut self, id: BuildId, build: &Build) -> anyhow::Result<()> {
+        // Try to cleanup join handles before starting a new task so that
+        // the join_handles vec doesn't grow too big
+        self.cleanup_join_handles();
+
         let cmdline = build.get_cmdline().clone().unwrap();
         let depfile = build.get_depfile().clone().map(PathBuf::from);
         let rspfile = build.get_rspfile()?;
@@ -218,7 +235,7 @@ impl Runner {
 
         let tid = self.tids.claim();
         let tx = self.tx.clone();
-        std::thread::spawn(move || {
+        let join_handle = std::thread::spawn(move || {
             let start = Instant::now();
             let result = run_task(
                 &cmdline,
@@ -248,6 +265,7 @@ impl Runner {
             let _ = tx.send(Message::Done(task));
             debug!("sent Message::done for bid {:?}, command: {}", id, cmdline);
         });
+        self.join_handles.push(join_handle);
         self.running += 1;
         Ok(())
     }
@@ -264,6 +282,15 @@ impl Runner {
                     return task;
                 }
             }
+        }
+    }
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        // Wait for all threads to finish
+        for join_handle in std::mem::take(&mut self.join_handles).into_iter() {
+            join_handle.join().unwrap();
         }
     }
 }
