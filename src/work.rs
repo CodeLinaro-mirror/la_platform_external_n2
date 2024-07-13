@@ -550,15 +550,17 @@ impl<'a> Work<'a> {
             );
         }
 
-        // Update any cached state of the output files to reflect their new state.
-        // Also error out if any output files were not created by the command.
-        let missing_output_file = self.stat_all_outputs(id)?;
-        if let Some(missing) = missing_output_file {
-            anyhow::bail!(
-                "{}: output file missing after successful execution: {}",
-                self.graph.builds[id].location,
-                missing.name
-            );
+        if !self.graph.builds[id].phony_output {
+            // Update any cached state of the output files to reflect their new state.
+            // Also error out if any output files were not created by the command.
+            let missing_output_file = self.stat_all_outputs(id)?;
+            if let Some(missing) = missing_output_file {
+                anyhow::bail!(
+                    "{}: output file missing after successful execution: {}",
+                    self.graph.builds[id].location,
+                    missing.name
+                );
+            }
         }
 
         let build = &self.graph.builds[id];

@@ -90,7 +90,9 @@ fn build_manifest<M: Manifest>(
     if let Some(rspfile) = &build.get_rspfile()? {
         manifest.write_rsp(rspfile);
     }
-    manifest.write_files("out", file_state, build.outs());
+    if !build.phony_output {
+        manifest.write_files("out", file_state, build.outs());
+    }
     Ok(())
 }
 
