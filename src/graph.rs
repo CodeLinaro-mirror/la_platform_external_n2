@@ -241,6 +241,9 @@ pub struct Build {
 
     /// Output files.
     pub outs: BuildOuts,
+
+    /// Indicates the build does not generate the output files (not a standard ninja feature).
+    pub phony_output: bool
 }
 impl Build {
     pub fn new(
@@ -250,6 +253,7 @@ impl Build {
         ins: BuildIns,
         outs: BuildOuts,
         unevaluated_outs_and_ins: Vec<EvalString<&'static str>>,
+        phony_output: bool,
     ) -> Self {
         Build {
             id: BuildId::from(0),
@@ -258,10 +262,11 @@ impl Build {
             scope_position: ScopePosition(0),
             bindings,
             location,
-            ins: ins,
+            ins,
             discovered_ins: Vec::new(),
-            outs: outs,
+            outs,
             unevaluated_outs_and_ins,
+            phony_output,
         }
     }
 

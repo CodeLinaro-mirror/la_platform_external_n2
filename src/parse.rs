@@ -427,7 +427,13 @@ impl<'text> Parser<'text> {
 
         self.scanner.skip('\r');
         self.scanner.expect('\n')?;
-        let vars = self.read_scoped_vars(|_| true)?;
+        let vars: SmallMap<String, EvalString<String>> = self.read_scoped_vars(|_| true)?;
+        let phony_output = match vars.get("phony_output") {
+            Some(e) if e.inner_equal("false") => false,
+            Some(e) if e.inner_equal("true") => true,
+            None => false,
+            _ => return self.scanner.parse_error("unexpected value for phony_output")
+        };
 
         // SAFETY: We will evaluate the ins/outs into owned strings before 'text
         // is over, and we don't want to attach the 'text lifetime to Build. So
@@ -457,6 +463,7 @@ impl<'text> Parser<'text> {
                 implicit: implicit_outs,
             },
             outs_and_ins,
+            phony_output,
         ))
     }
 

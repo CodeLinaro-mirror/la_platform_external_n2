@@ -82,6 +82,10 @@ impl<T: AsRef<str>> EvalString<T> {
     pub fn parse(&self) -> impl Iterator<Item = EvalPart<&str>> {
         EvalParser::new(self.0.as_ref().as_bytes())
     }
+
+    pub fn inner_equal(&self, value: &str) -> bool {
+        self.0.as_ref() == value
+    }
 }
 
 impl EvalString<&str> {
