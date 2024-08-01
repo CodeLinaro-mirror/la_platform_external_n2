@@ -7,7 +7,7 @@ use crate::{
     densemap, densemap::DenseMap, graph::BuildId, graph::Graph, graph::Hashes, hash::BuildHash,
 };
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::TryInto;
 use std::fmt::Display;
 use std::fs::File;
@@ -380,7 +380,7 @@ fn read_signature(data: &[u8]) -> Result<(), ReadError> {
 }
 
 /// Reads an on-disk database, loading its state into the provided Graph/Hashes.
-fn read(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> Result<IdMap, ReadError> {
+fn read(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> Result<(IdMap, usize, usize), ReadError> {
     let file_pool = FilePool::new();
     let data = file_pool.read_file(path)?;
 
@@ -431,11 +431,14 @@ fn read(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> Result<IdMap, Re
     // and filling out the hashes and discovered deps in the builds.
     // The only reason we do this in serial is so that the file records are
     // added in order, we could do those first and then the builds in parallel
-    // after if needed.
+    // after if needed. (just make sure to only take the latest representation
+    // of each build)
     let num_file_records = num_file_records.load(std::sync::atomic::Ordering::Relaxed);
     let mut ids = IdMap::default();
     ids.fileids.reserve(num_file_records);
     ids.db_ids.reserve(num_file_records);
+    let mut seen_builds = HashSet::new();
+    let mut total_build_records = 0;
     for record in records.into_iter() {
         match record {
             Record::File(f) => {
@@ -448,6 +451,7 @@ fn read(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> Result<IdMap, Re
                 discovered_deps,
                 hash,
             } => {
+                total_build_records += 1;
                 let mut unique_bid = None;
                 for out in outs {
                     match *ids.fileids[out].input.lock().unwrap() {
@@ -469,6 +473,10 @@ fn read(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> Result<IdMap, Re
                     }
                 }
                 if let Some(id) = unique_bid {
+                    // We could hit multiple records for the same build,
+                    // in that case the latter one will overwrite the previous
+                    // one.
+                    seen_builds.insert(id);
                     let deps = discovered_deps
                         .into_iter()
                         .map(|d| ids.fileids[d].clone())
@@ -481,17 +489,28 @@ fn read(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> Result<IdMap, Re
         }
     }
 
-    Ok(ids)
+    Ok((ids, total_build_records, seen_builds.len()))
 }
 
 /// Opens or creates an on-disk database, loading its state into the provided Graph.
 pub fn open(path: &Path, graph: &mut Graph, hashes: &mut Hashes) -> anyhow::Result<Writer> {
     match read(path, graph, hashes) {
-        Ok(ids) => {
-            let f = std::fs::OpenOptions::new().append(true).open(path)?;
-            let w = Writer::from_opened(ids, f)?;
-            assert!(w.offset > 0);
-            Ok(w)
+        Ok((ids, total_build_records, unique_build_records)) => {
+            if total_build_records > 100 && total_build_records > unique_build_records * 3 {
+                // The database has a lot of old records in it, recompact it.
+                let mut w = Writer::create(path)?;
+                for id in graph.builds.keys() {
+                    if let Some(hash) = hashes.get(id) {
+                        w.write_build(graph, id, hash)?;
+                    }
+                }
+                Ok(w)
+            } else {
+                let f = std::fs::OpenOptions::new().append(true).open(path)?;
+                let w = Writer::from_opened(ids, f)?;
+                assert!(w.offset > 0);
+                Ok(w)
+            }
         }
         Err(ReadError::InvalidVersion) => Ok(Writer::create(path)?),
         Err(ReadError::IoError(err)) if err.kind() == std::io::ErrorKind::NotFound => {

@@ -62,6 +62,10 @@ impl<K: Index, V> DenseMap<K, V> {
         id
     }
 
+    pub fn keys(&self) -> impl Iterator<Item = K> {
+        (0..self.vec.len()).map(K::from)
+    }
+
     pub fn values(&self) -> impl Iterator<Item = &V> + '_ {
         self.vec.iter()
     }
