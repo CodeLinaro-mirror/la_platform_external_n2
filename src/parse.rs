@@ -428,11 +428,11 @@ impl<'text> Parser<'text> {
         self.scanner.skip('\r');
         self.scanner.expect('\n')?;
         let vars: SmallMap<String, EvalString<String>> = self.read_scoped_vars(|_| true)?;
-        let phony_output = match vars.get("phony_output") {
-            Some(e) if e.inner_equal("false") => false,
-            Some(e) if e.inner_equal("true") => true,
+        let phony_output = match vars.get("phony_output").map(|x| x.maybe_literal()) {
+            Some(Some("false")) => false,
+            Some(Some("true")) => true,
+            Some(_) => return self.scanner.parse_error("invalid value for phony_output"),
             None => false,
-            _ => return self.scanner.parse_error("unexpected value for phony_output")
         };
 
         // SAFETY: We will evaluate the ins/outs into owned strings before 'text

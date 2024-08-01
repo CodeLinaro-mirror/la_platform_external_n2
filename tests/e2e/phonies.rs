@@ -125,3 +125,63 @@ build out3: touch out2
 
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn simple_phony_output() -> anyhow::Result<()> {
+    let space = TestSpace::new()?;
+    space.write(
+        "build.ninja",
+        "
+rule echo
+  command = echo Hello && touch side_effect.txt
+
+build out: echo
+  phony_output = true
+",
+    )?;
+    let out = space.run_expect(&mut n2_command(vec!["out"]))?;
+    assert_output_contains(&out, "ran 1 task");
+    space.read("side_effect.txt")?;
+
+    // Rerunning should still run the command
+    let out = space.run_expect(&mut n2_command(vec!["out"]))?;
+    assert_output_contains(&out, "ran 1 task");
+    space.read("side_effect.txt")?;
+
+    // Also demonstrate this via deleting the side_effect file and seeing it
+    // get recreated.
+    space.delete("side_effect.txt")?;
+    let out = space.run_expect(&mut n2_command(vec!["out"]))?;
+    assert_output_contains(&out, "ran 1 task");
+    space.read("side_effect.txt")?;
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn real_build_cannot_depend_on_phony_output() -> anyhow::Result<()> {
+    use anyhow::bail;
+
+    let space = TestSpace::new()?;
+    space.write(
+        "build.ninja",
+        "
+rule echo
+  command = echo Hello
+
+build out: echo
+  phony_output = true
+
+build out2: echo out
+",
+    )?;
+    let out = space.run(&mut n2_command(vec!["out2"]))?;
+    if out.status.success() {
+        bail!("expected error, got success");
+    }
+    assert_output_contains(&out, "real file 'out2' depends on phony output 'out'");
+
+    Ok(())
+}

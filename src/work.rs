@@ -459,6 +459,18 @@ impl<'a> Work<'a> {
             build.dirtying_ins()
         };
         for file in files {
+            if !build.phony_output {
+                if let Some(input_build) = *file.input.lock().unwrap() {
+                    if self.graph.builds[input_build].phony_output {
+                        anyhow::bail!(
+                            "{}: real file '{}' depends on phony output '{}'",
+                            build.location,
+                            build.outs().first().map(|f| f.name.as_str()).unwrap_or("unknown"),
+                            file.name
+                        )
+                    }
+                }
+            }
             let mtime = match self.file_state.get(file.as_ref()) {
                 Some(mtime) => mtime,
                 None => {
