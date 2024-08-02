@@ -1,3 +1,6 @@
+//! The n2 binary crate, it mostly just defers to the run function in the
+//! library crate.
+
 use log::debug;
 
 fn main() -> std::process::ExitCode {

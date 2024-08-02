@@ -135,6 +135,8 @@ pub fn canon_path_fast(path: &mut str) -> usize {
     }
 }
 
+/// Canonicalizes the given path, by removing unnecessary components (like ./ or
+/// foo/..)
 pub fn canon_path<T: Into<String>>(path: T) -> String {
     let mut path = path.into();
     let len = canon_path_fast(&mut path);
@@ -142,7 +144,10 @@ pub fn canon_path<T: Into<String>>(path: T) -> String {
     path
 }
 
-// TODO: Windows support. Though maybe not needed for android?
+/// Escapes the shell-sensitive characters in the given string and appends the
+/// result onto append_to.
+/// 
+/// TODO: Windows support. Though maybe not needed for android?
 pub fn shell_escape(to_escape: &str, append_to: &mut String) {
     if !needs_shell_escaping(to_escape) {
         append_to.push_str(to_escape);

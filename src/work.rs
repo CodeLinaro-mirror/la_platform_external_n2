@@ -514,8 +514,7 @@ impl<'a> Work<'a> {
                 // Filter duplicates from the file list.
                 if deps
                     .iter()
-                    .find(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
-                    .is_some()
+                    .any(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
                 {
                     continue;
                 }
@@ -525,8 +524,7 @@ impl<'a> Work<'a> {
                 if self.graph.builds[id]
                     .dirtying_ins()
                     .iter()
-                    .find(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
-                    .is_some()
+                    .any(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
                 {
                     continue;
                 }

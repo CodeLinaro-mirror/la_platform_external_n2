@@ -123,10 +123,6 @@ impl TestSpace {
         Ok(out)
     }
 
-    pub fn path(&self) -> &std::path::Path {
-        self.dir.path()
-    }
-
     /// Persist the temp dir locally and abort the test.  Debugging helper.
     #[allow(dead_code)]
     pub fn eject(self) -> ! {
@@ -149,18 +145,4 @@ pub const TOUCH_RULE: &str = "
 rule touch
   command = cmd /c type nul > $out
   description = touch $out
-";
-
-#[cfg(unix)]
-pub const ECHO_RULE: &str = "
-rule echo
-  command = echo $text
-  description = echo $out
-";
-
-#[cfg(windows)]
-pub const ECHO_RULE: &str = "
-rule echo
-  command = cmd /c echo $text
-  description = echo $out
 ";

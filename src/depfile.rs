@@ -71,7 +71,7 @@ fn read_path<'a>(scanner: &mut Scanner<'a>) -> ParseResult<Option<String>> {
                     '$' => result.push(scanner.read()),
                     // Otherwise, leave the $ as we found it.
                     // Don't consume the next character.
-                    c2 => result.push('$'),
+                    _ => result.push('$'),
                 }
             }
             c => result.push(c),

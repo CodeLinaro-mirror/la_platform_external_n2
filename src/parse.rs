@@ -18,29 +18,38 @@ use std::{
     sync::{atomic::AtomicBool, Arc, Mutex},
 };
 
+/// The parsed representation of a `rule` statement
 #[derive(Debug)]
 pub struct Rule {
+    /// The variables that are local to the rule
     pub vars: SmallMap<String, EvalString<String>>,
+    /// The scope position of the rule
     pub scope_position: ScopePosition,
 }
 
+/// The parsed representation of a `pool` statement
 #[derive(Debug, PartialEq)]
 pub struct Pool<'text> {
+    /// The name of the pool
     pub name: &'text str,
+    /// The depth of the pool (number of commands that can run in it)
     pub depth: usize,
 }
 
+/// The parsed representation of a single variable assignment
 #[derive(Debug)]
 pub struct VariableAssignment {
-    pub unevaluated: EvalString<&'static str>,
+    unevaluated: EvalString<&'static str>,
+    /// The position of the variable assignment in the Scope, used for
+    /// determining the order of assignments to the same variable.
     pub scope_position: ScopePosition,
-    pub evaluated: UnsafeCell<String>,
-    pub is_evaluated: AtomicBool,
-    pub lock: Mutex<()>,
+    evaluated: UnsafeCell<String>,
+    is_evaluated: AtomicBool,
+    lock: Mutex<()>,
 }
 
 // SAFETY: Sync is not automatically implemented because of the UnsafeCell,
-// but our usage of the UnsafeCell is guarded byhind a Mutex.
+// but our usage of the UnsafeCell is guarded behind a Mutex.
 unsafe impl Sync for VariableAssignment {}
 
 impl VariableAssignment {
@@ -54,6 +63,8 @@ impl VariableAssignment {
         }
     }
 
+    /// Evaluates the variable assignment and pushes the result onto the given
+    /// result string.
     pub fn evaluate(&self, result: &mut String, scope: &Scope) {
         self.pre_evaluate(scope);
         unsafe {
@@ -61,9 +72,9 @@ impl VariableAssignment {
         }
     }
 
-    // This is the same as evaluate, but doesn't give any results back.
-    // Used to evalutate all the variables before 'text is over, as unevaluated
-    // should really have a 'text lifetime.
+    /// This is the same as evaluate, but doesn't give any results back.
+    /// Used to evalutate all the variables before 'text is over, as unevaluated
+    /// should really have a 'text lifetime.
     pub fn pre_evaluate(&self, scope: &Scope) {
         if self.is_evaluated.load(std::sync::atomic::Ordering::Relaxed) {
             return;
@@ -87,46 +98,70 @@ impl VariableAssignment {
     }
 }
 
+/// The parsed representation of the `default` statement in the ninja file
 #[derive(Debug)]
 pub struct DefaultStmt<'text> {
+    /// The files that are built by default
     pub files: Vec<EvalString<&'text str>>,
+    /// Same as files, but evaluated into graph::File objects
     pub evaluated: Vec<Arc<graph::File>>,
+    /// The position of the statement in the ninja file
     pub scope_position: ScopePosition,
 }
 
+/// Either an include or a subninja statement
 #[derive(Debug, PartialEq)]
 pub struct IncludeOrSubninja<'text> {
+    /// The file that's being included
     pub file: EvalString<&'text str>,
+    /// The position of the statement in the ninja file
     pub scope_position: ScopePosition,
 }
 
+/// Statement represents a parsed statement from the ninja file.
 #[derive(Debug)]
 pub enum Statement<'text> {
+    /// A `rule` statement
     Rule((String, Rule)),
+    /// A `build` statement
     Build(Box<Build>),
+    /// A `default` statement
     Default(DefaultStmt<'text>),
+    /// An `include` statement
     Include(IncludeOrSubninja<'text>),
+    /// A `subninja` statement
     Subninja(IncludeOrSubninja<'text>),
+    /// A `pool` statement
     Pool(Pool<'text>),
+    /// A variable assignment
     VariableAssignment((String, VariableAssignment)),
 }
 
-// Grouping the parse results into clumps allows us to do fewer vector
-// concatenations when merging results of different chunks or different files
-// together.
+/// Grouping the parse results into clumps allows us to do fewer vector
+/// concatenations when merging results of different chunks or different files
+/// together.
 #[derive(Default, Debug)]
 pub struct Clump<'text> {
+    /// Variable assignments
     pub assignments: Vec<(String, VariableAssignment)>,
+    /// Rules
     pub rules: Vec<(String, Rule)>,
+    /// Pools
     pub pools: Vec<Pool<'text>>,
+    /// Default statements
     pub defaults: Vec<DefaultStmt<'text>>,
+    /// Builds
     pub builds: Vec<Box<Build>>,
+    /// Subninjas
     pub subninjas: Vec<IncludeOrSubninja<'text>>,
+    /// The number of scope positions used by this clump
     pub used_scope_positions: usize,
+    /// The scope position that this clump starts at
     pub base_position: ScopePosition,
 }
 
 impl<'text> Clump<'text> {
+    /// Returns `true` if the clump has no statements in it
     pub fn is_empty(&self) -> bool {
         self.assignments.is_empty()
             && self.rules.is_empty()
@@ -137,12 +172,19 @@ impl<'text> Clump<'text> {
     }
 }
 
+/// Either a clump of statements or an include statement. Includes have to
+/// be processed in serial with other statements in the file, so they are
+/// handled specially.
 #[derive(Debug)]
 pub enum ClumpOrInclude<'text> {
+    /// A clump of statements
     Clump(Clump<'text>),
+    /// A single include statement
     Include(EvalString<&'text str>),
 }
 
+/// A ninja file parser that will parse the raw ninja file text into a list of
+/// statements.
 pub struct Parser<'text> {
     filename: Arc<PathBuf>,
     scanner: Scanner<'text>,
@@ -150,6 +192,8 @@ pub struct Parser<'text> {
 }
 
 impl<'text> Parser<'text> {
+    /// Creates a new parser that parses the given buffer. The filename and
+    /// chunk_index are used to track locations in the file for errors.
     pub fn new(buf: &'text [u8], filename: Arc<PathBuf>, chunk_index: usize) -> Parser<'text> {
         Parser {
             filename,
@@ -158,6 +202,9 @@ impl<'text> Parser<'text> {
         }
     }
 
+    /// Reads the whole buffer, and returns all the statements in it in clumps.
+    /// The clumps are separated by include statements, as includes must be
+    /// processed inline with the rest of the statements in this file.
     pub fn read_clumps(&mut self) -> ParseResult<Vec<ClumpOrInclude<'text>>> {
         let mut result = Vec::new();
         let mut clump = Clump::default();
@@ -210,6 +257,7 @@ impl<'text> Parser<'text> {
         Ok(result)
     }
 
+    /// Reads one statement out of the buffer.
     pub fn read(&mut self) -> ParseResult<Option<Statement<'text>>> {
         loop {
             match self.scanner.peek() {
@@ -631,6 +679,10 @@ impl<'text> Parser<'text> {
     }
 }
 
+/// Given a buffer of an entire ninja file and a number of threads to process
+/// the file in, return that number of chunks of the file. The chunks will be
+/// split at points that are easy to start/stop parsing at, namely it won't
+/// split the file in the middle of a ninja directive (build/rule/pool/variable)
 pub fn split_manifest_into_chunks(buf: &[u8], num_threads: usize) -> Vec<&[u8]> {
     let min_chunk_size = 1024 * 1024;
     let chunk_count = num_threads * 2;
@@ -678,14 +730,15 @@ fn find_start_of_next_manifest_chunk(buf: &[u8], prospective_start: usize) -> us
     }
 }
 
-// An iterator over the EvalParts in the given string. Note that the
-// string must be a valid EvalString, or undefined behavior will occur.
+/// An iterator over the EvalParts in the given string. Note that the
+/// string must be a valid EvalString, or undefined behavior will occur.
 pub struct EvalParser<'a> {
     buf: &'a [u8],
     offset: usize,
 }
 
 impl<'a> EvalParser<'a> {
+    /// Returns a new EvalParser that parses the given buffer.
     pub fn new(buf: &'a [u8]) -> Self {
         Self { buf, offset: 0 }
     }

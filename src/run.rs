@@ -1,3 +1,6 @@
+//! The run module is the top-level logic for the n2 command line interface.
+//! It handles parsing command line arguments and starting n2.
+
 use crate::{
     load, progress::{DumbConsoleProgress, FancyConsoleProgress, FrontendProtoProgress, Progress}, terminal, tools, trace, work
 };
@@ -270,6 +273,8 @@ fn run_impl() -> anyhow::Result<u8> {
     Ok(0)
 }
 
+/// run() is the main entrypoint into the n2 binary, but as part of the library
+/// crate. The binary crate calls this function.
 pub fn run() -> anyhow::Result<u8> {
     let start = Instant::now();
     let res = run_impl();
