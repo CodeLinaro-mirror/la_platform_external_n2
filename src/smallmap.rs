@@ -73,6 +73,10 @@ impl<K: PartialEq, V> SmallMap<K, V> {
     pub fn values(&self) -> impl Iterator<Item = &V> + '_ {
         self.0.iter().map(|x| &x.1)
     }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> + '_ {
+        self.0.iter_mut().map(|x| &mut x.1)
+    }
 }
 
 impl<K: PartialEq, V, const N: usize> std::convert::From<[(K, V); N]> for SmallMap<K, V> {
