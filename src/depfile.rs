@@ -28,9 +28,10 @@ fn skip_spaces(scanner: &mut Scanner) -> ParseResult<()> {
 /// Note: treats colon as a valid character in a path because of Windows-style
 /// paths, but this means that the inital `output: ...` path will include the
 /// trailing colon.
-fn read_path<'a>(scanner: &mut Scanner<'a>) -> ParseResult<Option<&'a str>> {
+fn read_path<'a>(scanner: &mut Scanner<'a>) -> ParseResult<Option<String>> {
     skip_spaces(scanner)?;
     let start = scanner.ofs;
+    let mut result = String::new();
     loop {
         match scanner.read() {
             '\0' | ' ' | '\r' | '\n' => {
@@ -42,19 +43,48 @@ fn read_path<'a>(scanner: &mut Scanner<'a>) -> ParseResult<Option<&'a str>> {
                     scanner.back();
                     break;
                 }
+                // eat one more character.
+                match scanner.read() {
+                    // Escaped characters.
+                    ' ' => result.push(' '),
+                    '\\' => result.push('\\'),
+                    '#' => result.push('#'),
+                    '*' => result.push('*'),
+                    '[' => result.push('['),
+                    '|' => result.push('|'),
+                    ']' => result.push(']'),
+                    // End-of-file
+                    '\0' => {
+                        result.push('\\');
+                        scanner.back();
+                    }
+                    // Otherwise, keep the "\".
+                    c2 => {
+                        result.push('\\');
+                        result.push(c2);
+                    }
+                }
             }
-            _ => {}
+            '$' => {
+                match scanner.peek() {
+                    // Consume the second '$'.  Turn '$$' into '$'.
+                    '$' => result.push(scanner.read()),
+                    // Otherwise, leave the $ as we found it.
+                    // Don't consume the next character.
+                    _ => result.push('$'),
+                }
+            }
+            c => result.push(c),
         }
     }
-    let end = scanner.ofs;
-    if end == start {
+    if start == scanner.ofs {
         return Ok(None);
     }
-    Ok(Some(scanner.slice(start, end)))
+    return Ok(Some(result));
 }
 
 /// Parse a `.d` file into `Deps`.
-pub fn parse<'a>(scanner: &mut Scanner<'a>) -> ParseResult<SmallMap<&'a str, Vec<&'a str>>> {
+pub fn parse<'a>(scanner: &mut Scanner<'a>) -> ParseResult<SmallMap<String, Vec<String>>> {
     let mut result = SmallMap::default();
     loop {
         while scanner.peek() == ' ' || scanner.peek_newline() {
@@ -70,7 +100,7 @@ pub fn parse<'a>(scanner: &mut Scanner<'a>) -> ParseResult<SmallMap<&'a str, Vec
                 scanner.expect(':')?;
                 target
             }
-            Some(target) => target,
+            Some(target) => target.to_string(),
         };
         let mut deps = Vec::new();
         while let Some(p) = read_path(scanner)? {
@@ -90,13 +120,13 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    fn try_parse(buf: &mut Vec<u8>) -> Result<SmallMap<&str, Vec<&str>>, String> {
+    fn try_parse(buf: &mut Vec<u8>) -> Result<SmallMap<String, Vec<String>>, String> {
         buf.push(0);
         let mut scanner = Scanner::new(buf, 0);
         parse(&mut scanner).map_err(|err| format_parse_error(0, buf, Path::new("test"), err))
     }
 
-    fn must_parse(buf: &mut Vec<u8>) -> SmallMap<&str, Vec<&str>> {
+    fn must_parse(buf: &mut Vec<u8>) -> SmallMap<String, Vec<String>> {
         match try_parse(buf) {
             Err(err) => {
                 println!("{}", err);
@@ -123,8 +153,12 @@ mod tests {
                 assert_eq!(
                     deps,
                     SmallMap::from([(
-                        "build/browse.o",
-                        vec!["src/browse.cc", "src/browse.h", "build/browse_py.h",]
+                        "build/browse.o".to_string(),
+                        vec![
+                            "src/browse.cc".to_string(),
+                            "src/browse.h".to_string(),
+                            "build/browse_py.h".to_string(),
+                        ]
                     )])
                 );
             },
@@ -138,7 +172,10 @@ mod tests {
             let deps = must_parse(&mut file);
             assert_eq!(
                 deps,
-                SmallMap::from([("build/browse.o", vec!["src/browse.cc",])])
+                SmallMap::from([(
+                    "build/browse.o".to_string(),
+                    vec!["src/browse.cc".to_string(),]
+                )])
             );
         });
     }
@@ -153,8 +190,8 @@ mod tests {
                 assert_eq!(
                     deps,
                     SmallMap::from([(
-                        "build/browse.o",
-                        vec!["src/browse.cc", "build/browse_py.h",]
+                        "build/browse.o".to_string(),
+                        vec!["src/browse.cc".to_string(), "build/browse_py.h".to_string(),]
                     )])
                 );
             },
@@ -167,7 +204,10 @@ mod tests {
         let deps = must_parse(&mut file);
         assert_eq!(
             deps,
-            SmallMap::from([("build/browse.o", vec!["src/browse.cc",])])
+            SmallMap::from([(
+                "build/browse.o".to_string(),
+                vec!["src/browse.cc".to_string(),]
+            )])
         );
     }
 
@@ -177,17 +217,53 @@ mod tests {
         let deps = must_parse(&mut file);
         assert_eq!(
             deps,
-            SmallMap::from([("build/browse.o", vec!["src/browse.cc",])])
+            SmallMap::from([(
+                "build/browse.o".to_string(),
+                vec!["src/browse.cc".to_string(),]
+            )])
         );
     }
 
     #[test]
     fn test_parse_windows_dep_path() {
-        let mut file = b"odd/path.o: C:/odd\\path.c".to_vec();
+        let mut file = b"odd/path.o: C:/odd\\\\path.c".to_vec();
         let deps = must_parse(&mut file);
         assert_eq!(
             deps,
-            SmallMap::from([("odd/path.o", vec!["C:/odd\\path.c",])])
+            SmallMap::from([(
+                "odd/path.o".to_string(),
+                vec!["C:/odd\\path.c".to_string(),]
+            )])
+        );
+    }
+
+    #[test]
+    fn test_parse_escaped_space() {
+        let mut file = b"odd/path.o: C:/odd\\ path.c".to_vec();
+        let deps = must_parse(&mut file);
+        assert_eq!(
+            deps,
+            SmallMap::from([("odd/path.o".to_string(), vec!["C:/odd path.c".to_string(),])])
+        );
+    }
+
+    #[test]
+    fn test_parse_final_backslash() {
+        let mut file = b"path.o: path.c\\\\".to_vec();
+        let deps = must_parse(&mut file);
+        assert_eq!(
+            deps,
+            SmallMap::from([("path.o".to_string(), vec!["path.c\\".to_string(),])])
+        );
+    }
+
+    #[test]
+    fn test_parse_dollar_signs() {
+        let mut file = b"odd$$path.o: C:/odd$path.c".to_vec();
+        let deps = must_parse(&mut file);
+        assert_eq!(
+            deps,
+            SmallMap::from([("odd$path.o".to_string(), vec!["C:/odd$path.c".to_string(),])])
         );
     }
 
@@ -204,8 +280,11 @@ out/b.o :
         assert_eq!(
             deps,
             SmallMap::from([
-                ("out/a.o", vec!["src/a.c", "src/b.c",]),
-                ("out/b.o", vec![])
+                (
+                    "out/a.o".to_string(),
+                    vec!["src/a.c".to_string(), "src/b.c".to_string(),]
+                ),
+                ("out/b.o".to_string(), vec![])
             ])
         );
     }

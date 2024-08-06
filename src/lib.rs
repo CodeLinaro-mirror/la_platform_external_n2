@@ -1,3 +1,8 @@
+//! n2 is a rust rewrite of the ninja build system.
+//! Its primary distinguishing feature is that it considers actions out of
+//! date if a hash of their metadata doesn't match the result of the last build,
+//! rather than trying to track individual file mtimes.
+
 pub mod canon;
 mod concurrent_linked_list;
 mod db;

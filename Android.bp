@@ -15,6 +15,7 @@ rust_library_host {
     srcs: ["src/lib.rs"],
     edition: "2018",
     cargo_env_compat: true,
+    lints: "android",
     // n2 prints the value of CARGO_PKG_VERSION when using the --version argument, we need to set
     // this property to define the environment variable, but don't actually care about the value.
     cargo_pkg_version: "android",
@@ -44,6 +45,7 @@ rust_binary_host {
     crate_name: "n2",
     srcs: ["src/main.rs"],
     edition: "2018",
+    lints: "android",
     rustlibs: [
         "libn2",
         "libanyhow",
@@ -65,6 +67,7 @@ rust_test_host {
     name: "n2_unit_tests",
     srcs: ["src/lib.rs"],
     edition: "2018",
+    lints: "android",
     cargo_env_compat: true,
     // n2 prints the value of CARGO_PKG_VERSION when using the --version argument, we need to set
     // this property to define the environment variable, but don't actually care about the value.
@@ -95,6 +98,7 @@ rust_test_host {
     name: "n2_e2e_tests",
     srcs: ["tests/e2e_test.rs"],
     edition: "2018",
+    lints: "android",
     rustlibs: [
         "libtempfile",
         "libanyhow",

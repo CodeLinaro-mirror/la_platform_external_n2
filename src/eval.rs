@@ -71,20 +71,17 @@ impl<T: AsRef<str>> EvalString<T> {
         result
     }
 
-    pub fn maybe_literal(&self) -> Option<&T> {
-        if self.0.as_ref().contains('$') {
+    pub fn maybe_literal(&self) -> Option<&str> {
+        let result = self.0.as_ref();
+        if result.contains('$') {
             None
         } else {
-            Some(&self.0)
+            Some(result)
         }
     }
 
     pub fn parse(&self) -> impl Iterator<Item = EvalPart<&str>> {
         EvalParser::new(self.0.as_ref().as_bytes())
-    }
-
-    pub fn inner_equal(&self, value: &str) -> bool {
-        self.0.as_ref() == value
     }
 }
 

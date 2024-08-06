@@ -53,8 +53,6 @@ build validation_input: build_slow
 #[cfg(unix)]
 #[test]
 fn build_fails_when_validation_fails() -> anyhow::Result<()> {
-    use anyhow::bail;
-
     let space = TestSpace::new()?;
     space.write(
         "build.ninja",

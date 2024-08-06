@@ -459,6 +459,18 @@ impl<'a> Work<'a> {
             build.dirtying_ins()
         };
         for file in files {
+            if !build.phony_output {
+                if let Some(input_build) = *file.input.lock().unwrap() {
+                    if self.graph.builds[input_build].phony_output {
+                        anyhow::bail!(
+                            "{}: real file '{}' depends on phony output '{}'",
+                            build.location,
+                            build.outs().first().map(|f| f.name.as_str()).unwrap_or("unknown"),
+                            file.name
+                        )
+                    }
+                }
+            }
             let mtime = match self.file_state.get(file.as_ref()) {
                 Some(mtime) => mtime,
                 None => {
@@ -502,8 +514,7 @@ impl<'a> Work<'a> {
                 // Filter duplicates from the file list.
                 if deps
                     .iter()
-                    .find(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
-                    .is_some()
+                    .any(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
                 {
                     continue;
                 }
@@ -513,8 +524,7 @@ impl<'a> Work<'a> {
                 if self.graph.builds[id]
                     .dirtying_ins()
                     .iter()
-                    .find(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
-                    .is_some()
+                    .any(|x| std::ptr::eq(x.as_ref(), fileid.as_ref()))
                 {
                     continue;
                 }
@@ -544,13 +554,22 @@ impl<'a> Work<'a> {
             .find(|file| self.file_state.get(file.as_ref()).unwrap() == MTime::Missing);
         if let Some(missing) = missing_input_file {
             anyhow::bail!(
-                "{}: input file missing: {}",
+                "{}: input {} missing",
                 self.graph.builds[id].location,
                 missing.name
             );
         }
 
-        if !self.graph.builds[id].phony_output {
+        if self.graph.builds[id].get_cmdline().is_none() {
+            // This is a phony build. Instead of statting outputs (because they
+            // probably don't exist), copy the newest input mtime onto the
+            // output files.
+            let build = &self.graph.builds[id];
+            let mtime = build.newest_dirtying_in(&self.file_state)?;
+            for o in build.outs() {
+                self.file_state.set_if_missing(o, mtime);
+            }
+        } else if !self.graph.builds[id].phony_output {
             // Update any cached state of the output files to reflect their new state.
             // Also error out if any output files were not created by the command.
             let missing_output_file = self.stat_all_outputs(id)?;
@@ -577,11 +596,11 @@ impl<'a> Work<'a> {
 
         let mut dependents = HashSet::new();
         for file in build.outs() {
-            for &file in file.dependents.iter() {
-                if self.build_states.get(file) != BuildState::Want {
+            for &build_id in file.dependents.iter() {
+                if self.build_states.get(build_id) != BuildState::Want {
                     continue;
                 }
-                dependents.insert(file);
+                dependents.insert(build_id);
             }
         }
         for id in dependents {
@@ -640,41 +659,13 @@ impl<'a> Work<'a> {
         Ok(None)
     }
 
-    /// Like check_build_files_missing, but for phony rules, which have
-    /// different behavior for inputs.
-    fn check_build_files_missing_phony(&mut self, id: BuildId) -> anyhow::Result<()> {
-        // We don't consider the input files.  This works around
-        //   https://github.com/ninja-build/ninja/issues/1779
-        // which is a bug that a phony rule with a missing input
-        // dependency doesn't fail the build.
-        // TODO: key this behavior off of the "ninja compat" flag.
-        // TODO: reconsider how phony deps work, maybe we should always promote
-        // phony deps to order-only?
-
-        // Maintain the invariant that we have stat info for all outputs, but
-        // we generally don't expect them to have been created.
-        // TODO: what should happen if a rule uses a phony output as its own input?
-        // The Ninja manual suggests you can use phony rules to aggregate outputs
-        // together, so we might need to create some sort of fake mtime here?
-        self.stat_all_outputs(id)?;
-        Ok(())
-    }
-
     /// Check a ready build for whether it needs to run, returning true if so.
     /// Prereq: any dependent input is already generated.
     fn check_build_dirty(&mut self, id: BuildId) -> anyhow::Result<bool> {
+        let file_missing = self.check_build_files_missing(id)?;
         let build = &self.graph.builds[id];
-        let phony = build.get_cmdline().is_none();
-        let file_missing = if phony {
-            self.check_build_files_missing_phony(id)?;
-            return Ok(false); // Phony builds never need to run anything.
-        } else {
-            self.check_build_files_missing(id)?
-        };
-
         // If any files are missing, the build is dirty without needing
         // to consider hashes.
-        let build = &self.graph.builds[id];
         if let Some(missing) = file_missing {
             if self.options.explain {
                 self.progress.log(&format!(
@@ -684,7 +675,6 @@ impl<'a> Work<'a> {
             }
             return Ok(true);
         }
-
         // If we get here, all the relevant files are present and stat()ed,
         // so compare the hash against the last hash.
 
@@ -762,10 +752,21 @@ impl<'a> Work<'a> {
                     None => break,
                 };
                 let build = &self.graph.builds[id];
-                self.build_states.set(id, build, BuildState::Running);
-                self.create_parent_dirs(build.outs())?;
-                runner.start(id, build)?;
-                self.progress.task_started(id, build);
+                if build.get_cmdline().is_none() {
+                    // This is a phony, don't run it, just go straight to the
+                    // finished state.
+                    self.record_finished(id, task::TaskResult {
+                        termination: process::Termination::Success,
+                        output: vec![],
+                        discovered_deps: None,
+                    })?;
+                    self.ready_dependents(id);
+                } else {
+                    self.build_states.set(id, build, BuildState::Running);
+                    self.create_parent_dirs(build.outs())?;
+                    runner.start(id, build)?;
+                    self.progress.task_started(id, build);
+                }
                 made_progress = true;
             }
 

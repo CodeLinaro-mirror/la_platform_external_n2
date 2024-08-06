@@ -5,6 +5,7 @@ mod directories;
 mod discovered;
 mod include_and_subninja;
 mod missing;
+mod phonies;
 mod regen;
 mod tools;
 mod validations;
@@ -68,6 +69,11 @@ impl TestSpace {
         Ok(TestSpace { dir })
     }
 
+    /// Deletes a file in the working space.
+    pub fn delete(&self, path: &str) -> std::io::Result<()> {
+        std::fs::remove_file(self.dir.path().join(path))
+    }
+
     /// Write a file into the working space.
     pub fn write(&self, path: &str, content: &str) -> std::io::Result<()> {
         std::fs::write(self.dir.path().join(path), content)
@@ -117,10 +123,6 @@ impl TestSpace {
         Ok(out)
     }
 
-    pub fn path(&self) -> &std::path::Path {
-        self.dir.path()
-    }
-
     /// Persist the temp dir locally and abort the test.  Debugging helper.
     #[allow(dead_code)]
     pub fn eject(self) -> ! {
@@ -143,18 +145,4 @@ pub const TOUCH_RULE: &str = "
 rule touch
   command = cmd /c type nul > $out
   description = touch $out
-";
-
-#[cfg(unix)]
-pub const ECHO_RULE: &str = "
-rule echo
-  command = echo $text
-  description = echo $out
-";
-
-#[cfg(windows)]
-pub const ECHO_RULE: &str = "
-rule echo
-  command = cmd /c echo $text
-  description = echo $out
 ";

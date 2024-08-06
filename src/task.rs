@@ -45,13 +45,12 @@ fn read_depfile(path: &Path) -> anyhow::Result<Vec<String>> {
     };
 
     let mut scanner = Scanner::new(&bytes, 0);
-    let parsed_deps = depfile::parse(&mut scanner)
+    let mut parsed_deps = depfile::parse(&mut scanner)
         .map_err(|err| anyhow!(format_parse_error(0, &bytes, path, err)))?;
     // TODO verify deps refers to correct output
     let deps: Vec<String> = parsed_deps
-        .values()
-        .flat_map(|x| x.iter())
-        .map(|&dep| dep.to_owned())
+        .values_mut()
+        .flat_map(|x| x.drain(..))
         .collect();
     Ok(deps)
 }

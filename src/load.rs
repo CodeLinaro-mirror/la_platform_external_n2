@@ -17,49 +17,58 @@ use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
 use std::{collections::hash_map::Entry, sync::Arc, thread::available_parallelism};
 
+/// ScopePosition represents the position of a statement (usually variable
+/// assignments, but also important for rules and subninjas) within the scope.
+/// This is not the same as the position within a file, because included files
+/// are part of the same scope, and thus the ScopePositions must be continuous
+/// across them. ScopePositions are useful for evaluating variable assignments
+/// in parallel, because we can use them to know which assignments to the same
+/// variable come before the current assignment, and must be taken into account.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default, PartialOrd, Ord)]
 pub struct ScopePosition(pub usize);
 
 impl ScopePosition {
+    /// Adds the two scope positions together and returns a new ScopePostition
     pub fn add(&self, other: ScopePosition) -> ScopePosition {
         ScopePosition(self.0 + other.0)
     }
+    /// Adds an integer value to the given ScopePosition and returns a new
+    /// ScopePosition.
     pub fn add_usize(&self, other: usize) -> ScopePosition {
         ScopePosition(self.0 + other)
     }
 }
 
+/// ParentScopeReference is a reference to the parent scope + the ScopePosition
+/// of the subninja statement that's creating the sub-scope.
 #[derive(Debug)]
 pub struct ParentScopeReference(pub Arc<Scope>, pub ScopePosition);
 
+/// A Scope represents a collection of rules and variable assignments within
+/// the set of ninja files within a subninja statement. Subninja statements
+/// create a new scope for the files they load, and the sub-scope inherits
+/// rules and variables from its parent scope.
 #[derive(Debug)]
 pub struct Scope {
     parent: Option<ParentScopeReference>,
     rules: FxHashMap<String, Rule>,
     variables: FxHashMap<String, Vec<VariableAssignment>>,
-    next_free_position: ScopePosition,
 }
 
 impl Scope {
+    /// Creates a new scope with an optional parent scope
     pub fn new(parent: Option<ParentScopeReference>) -> Self {
         Self {
             parent,
             rules: FxHashMap::default(),
             variables: FxHashMap::default(),
-            next_free_position: ScopePosition(0),
         }
     }
 
-    pub fn get_and_inc_scope_position(&mut self) -> ScopePosition {
-        let result = self.next_free_position;
-        self.next_free_position.0 += 1;
-        result
-    }
-
-    pub fn get_last_scope_position(&self) -> ScopePosition {
-        self.next_free_position
-    }
-
+    /// Gets the rule with the given name at the given ScopePostion. A single
+    /// scope can't define the rule more than once, but a parent scope and
+    /// the current scope may define it, in which case the parent scope's will
+    /// be returned if the position is before the current scope's rule.
     pub fn get_rule(&self, name: &str, position: ScopePosition) -> Option<&Rule> {
         match self.rules.get(name) {
             Some(rule) if rule.scope_position.0 < position.0 => Some(rule),
@@ -71,6 +80,8 @@ impl Scope {
         }
     }
 
+    /// Evaluates the given variable at the given ScopePosition, and appends
+    /// the result onto the result String.
     pub fn evaluate(&self, result: &mut String, varname: &str, position: ScopePosition) {
         if let Some(variables) = self.variables.get(varname) {
             let i = variables.binary_search_by_key(&position, |x| x.scope_position);
@@ -310,10 +321,10 @@ where
 
     let Ok(statements) = statements else {
         let err = statements.unwrap_err();
-        let ofs = chunks[..err.chunk_index].iter().map(|x| x.len()).sum();
+        let ofs = chunks[..err.get_chunk_index()].iter().map(|x| x.len()).sum();
         bail!(format_parse_error(
             ofs,
-            chunks[err.chunk_index],
+            chunks[err.get_chunk_index()],
             filename,
             err
         ));
@@ -404,10 +415,15 @@ where
 
 /// State loaded by read().
 pub struct State {
+    /// The graph of builds and files
     pub graph: graph::Graph,
+    /// The database used for persisting information between runs of n2
     pub db: db::Writer,
+    /// The hashes of the builds from the previous run, loaded from the database
     pub hashes: graph::Hashes,
+    /// The default files to build
     pub default: Vec<Arc<graph::File>>,
+    /// The pools defined in the ninja file
     pub pools: SmallMap<String, usize>,
 }
 
