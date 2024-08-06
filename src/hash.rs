@@ -84,13 +84,14 @@ fn build_manifest<M: Manifest>(
     file_state: &FileState,
     build: &Build,
 ) -> anyhow::Result<()> {
+    let cmdline = build.get_cmdline();
     manifest.write_files("in", file_state, build.dirtying_ins());
     manifest.write_files("discovered", file_state, build.discovered_ins());
-    manifest.write_cmdline(build.get_cmdline().as_deref().unwrap_or(""));
+    manifest.write_cmdline(cmdline.as_deref().unwrap_or(""));
     if let Some(rspfile) = &build.get_rspfile()? {
         manifest.write_rsp(rspfile);
     }
-    if !build.phony_output {
+    if !build.phony_output && cmdline.is_some() {
         manifest.write_files("out", file_state, build.outs());
     }
     Ok(())

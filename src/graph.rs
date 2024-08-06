@@ -297,6 +297,25 @@ impl Build {
         &self.ins.ids[(self.ins.order_only + self.ins.explicit + self.ins.implicit)..]
     }
 
+    // Returns the MTime of the newest dirtying in to the build. If the build
+    // has no dirtying inputs, an MTime for the unix epoch is returned. If any
+    // input is missing, an mtime of missing will be returned.
+    pub fn newest_dirtying_in(&self, file_state: &FileState) -> anyhow::Result<MTime> {
+        let mut result = MTime::Stamp(SystemTime::UNIX_EPOCH);
+        for i in self.dirtying_ins() {
+            match file_state.get(&i) {
+                Some(MTime::Missing) => result = MTime::Missing,
+                Some(MTime::Stamp(t)) => match result {
+                    MTime::Missing => {},
+                    MTime::Stamp(t2) if t > t2 => result = MTime::Stamp(t),
+                    MTime::Stamp(_) => {},
+                },
+                None => bail!("Expected all inputs to be statted already, but {} wasn't", i.name),
+            }
+        }
+        Ok(result)
+    }
+
     fn vecs_of_arcs_eq<T>(a: &Vec<Arc<T>>, b: &Vec<Arc<T>>) -> bool {
         if a.len() != b.len() {
             return false;
@@ -547,6 +566,19 @@ impl FileState {
 
     pub fn get(&self, id: &File) -> Option<MTime> {
         self.0.get(&(id as *const File)).copied().flatten()
+    }
+
+    // set_if_missing is intended for phonies to provie a fake mtime for their
+    // outputs, as their outputs are not real files like in normal builds
+    pub fn set_if_missing(&mut self, id: &File, mtime: MTime) {
+        match self.0.entry(id as *const File) {
+            std::collections::hash_map::Entry::Occupied(mut e) => match e.get() {
+                Some(MTime::Missing) => { e.insert(Some(mtime)); },
+                Some(MTime::Stamp(_)) => {},
+                None => { e.insert(Some(mtime)); },
+            },
+            std::collections::hash_map::Entry::Vacant(e) => { e.insert(Some(mtime)); },
+        };
     }
 
     pub fn stat(&mut self, id: &File, path: &Path) -> anyhow::Result<MTime> {

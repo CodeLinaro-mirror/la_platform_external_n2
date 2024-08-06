@@ -5,6 +5,7 @@ mod directories;
 mod discovered;
 mod include_and_subninja;
 mod missing;
+mod phonies;
 mod regen;
 mod tools;
 mod validations;
@@ -66,6 +67,11 @@ impl TestSpace {
     pub fn new() -> anyhow::Result<Self> {
         let dir = tempfile::tempdir()?;
         Ok(TestSpace { dir })
+    }
+
+    /// Deletes a file in the working space.
+    pub fn delete(&self, path: &str) -> std::io::Result<()> {
+        std::fs::remove_file(self.dir.path().join(path))
     }
 
     /// Write a file into the working space.
