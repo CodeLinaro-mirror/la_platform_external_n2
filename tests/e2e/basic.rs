@@ -525,8 +525,6 @@ build c: phony a
 #[cfg(unix)]
 #[test]
 fn recompact_db() -> anyhow::Result<()> {
-    use std::os::linux::fs::MetadataExt;
-
     let space = TestSpace::new()?;
     let mut ninja_file = "
 rule cp
@@ -548,7 +546,7 @@ rule cp
             space.write(&format!("in{}", j), &format!("foo{}", i))?;
         }
         space.run_expect(&mut n2_command(vec!["all"]))?;
-        sizes.push(space.metadata(".n2_db")?.st_size());
+        sizes.push(space.metadata(".n2_db")?.len());
     }
 
     assert!(sizes[1] > sizes[0]);
