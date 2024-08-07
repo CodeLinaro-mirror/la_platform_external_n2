@@ -47,6 +47,17 @@ impl PosixSpawnAttr {
     fn as_ptr(&mut self) -> *mut libc::posix_spawnattr_t {
         &mut self.0
     }
+
+    // only used on mac currently
+    #[cfg(target_os = "macos")]
+    fn setflags(&mut self, flags: libc::c_short) -> anyhow::Result<()> {
+        unsafe {
+            check_posix_spawn(
+                "posix_spawnattr_setflags",
+                libc::posix_spawnattr_setflags(self.as_ptr(), flags),
+            )
+        }
+    }
 }
 
 impl Drop for PosixSpawnAttr {
