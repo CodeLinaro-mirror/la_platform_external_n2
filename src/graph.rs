@@ -1,7 +1,7 @@
 //! The build graph, a graph between files and commands.
 
 use anyhow::{bail, Context};
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHasher, FxBuildHasher};
 
 use crate::{
     canon::shell_escape,
@@ -559,7 +559,7 @@ impl FileState {
     pub fn new(graph: &Graph) -> Self {
         let hm = HashMap::with_capacity_and_hasher(
             graph.files.num_files(),
-            BuildHasherDefault::<FxHasher>::default(),
+            FxBuildHasher::default(),
         );
         FileState(hm)
     }
